@@ -2,16 +2,13 @@
  * The jump shot. Units are metres at court scale, on the plane (u, v):
  * u runs from the shooter to the rim, v is height above the floor.
  */
-export type P = { u: number; v: number };
+import { Net, type Ball, type NetTape } from './net.ts';
+import { BALL_R, RIM, RIM_R, WIRE_R, type P } from './size.ts';
+
+export { BALL_R, RIM, RIM_R, WIRE_R, type P };
 
 export const G = 9.81;
-export const RIM: P = { u: 3.62, v: 3.05 };
 export const RELEASE: P = { u: -3.62, v: 2.2 };
-/** Regulation ring: 45.72 cm across the inside, bent from 5/8-inch rod, 3.05 m up. */
-export const RIM_R = 0.2286;
-export const WIRE_R = 0.0079;
-/** Size 7: 74.9 cm around, 23.8 cm across. */
-export const BALL_R = 0.1192;
 export const BOARD_U = RIM.u + RIM_R + 0.152;
 export const BOARD_LOW = 2.9;
 export const BOARD_HIGH = 3.97;
@@ -77,6 +74,8 @@ export type Flight = {
   tRim: number;
   /** When there was no longer any doubt. */
   settledAt: number;
+  /** Every knot of the net while it was moving. Null if nothing touched it. */
+  net: NetTape | null;
 };
 
 /** How surfaces give energy back (`e`) and grip a spinning ball (`mu`). See scripts/tune-shot.ts. */
@@ -93,6 +92,7 @@ export const BACKSPIN = 2.5 * Math.PI * 2;
 
 const STEP = 1 / 1920;
 const KEEP = 4;
+const KEEP_NET = 16;
 /** Thin shell: moment of inertia is k·m·r². */
 const SHELL = 2 / 3;
 
@@ -126,6 +126,10 @@ export function fly(l: Launch, opt: { seconds?: number; spin?: number; side?: nu
   let settled = false;
   let settledAt = seconds;
   let resting = false;
+  let net: Net | null = null;
+  let tape: NetTape | null = null;
+  const stir = () => (net ??= new Net());
+  const ball: Ball = { u, v, w, vu, vv, vw, su, sv, sw };
 
   /** Ball meets a solid whose nearest point lies `gap` from the centre, along the unit normal n. */
   const hit = (kind: 'rim' | 'board' | 'floor', nu: number, nv: number, nw: number, depth: number, t: number) => {
@@ -138,6 +142,7 @@ export function fly(l: Launch, opt: { seconds?: number; spin?: number; side?: nu
     // A ball that barely touches settles instead of buzzing.
     const e = -vn < 0.25 ? 0 : s.e;
     const jn = -(1 + e) * vn;
+    if (kind === 'rim' && vn < -0.05) stir().knock(-vn * nv);
     // Velocity of the skin at the contact: r × ω for r = −R·n.
     const cu = vu - BALL_R * (sv * nw - sw * nv);
     const cv = vv - BALL_R * (sw * nu - su * nw);
@@ -228,12 +233,17 @@ export function fly(l: Launch, opt: { seconds?: number; spin?: number; side?: nu
       settledAt = t;
     }
 
-    // Cords: once it has scored they gather the ball in and slow it down.
-    if (made && v < RIM.v - 0.03 && v > RIM.v - 0.47) {
-      vu += ((RIM.u - u) * 60 - vu * 9) * STEP;
-      vw += (-w * 60 - vw * 9) * STEP;
-      vv -= vv * 3.2 * STEP;
-      sw -= sw * 2 * STEP;
+    // Cords and ball push on each other; see net.ts.
+    const near = Net.near(u, v, w);
+    if (near) {
+      Object.assign(ball, { u, v, w, vu, vv, vw, su, sv, sw });
+      stir().step(STEP, ball);
+      ({ u, v, w, vu, vv, vw, su, sv, sw } = ball);
+    } else if (net && i % 2 === 0) (net as Net).step(STEP * 2, null);
+    if (net && i % KEEP_NET === 0) {
+      tape ??= { from: t, dt: STEP * KEEP_NET, frames: [], tilt: [] };
+      tape.frames.push(Float32Array.from((net as Net).pos));
+      tape.tilt.push((net as Net).tilt);
     }
 
     if (v < BALL_R) {
@@ -254,5 +264,5 @@ export function fly(l: Launch, opt: { seconds?: number; spin?: number; side?: nu
     }
   }
   const tr = timeAtRim(l);
-  return { path, turn, dt: STEP * KEEP, made, swish: made && clean, bank: made && bank, touched, miss: tr === null ? null : at(l, tr).u - RIM.u, events, tRim: tr ?? 1.4, settledAt };
+  return { path, turn, dt: STEP * KEEP, made, swish: made && clean, bank: made && bank, touched, miss: tr === null ? null : at(l, tr).u - RIM.u, events, tRim: tr ?? 1.4, settledAt, net: tape };
 }

@@ -189,6 +189,13 @@ footer { background: var(--night); border-top: 7px solid transparent; border-ima
 .by { margin-top: clamp(64px, 12vh, 130px); font-family: 'Anybody Variable', 'Archivo Variable', sans-serif; font-size: clamp(22px, 2.5vw, 42px); line-height: 1.15; font-weight: 750; font-stretch: 112%; letter-spacing: -0.015em; text-wrap: balance; }
 .by a { text-decoration-color: var(--yellow); text-decoration-thickness: 0.09em; text-underline-offset: 0.18em; }
 .by a:hover { color: var(--yellow); }
+.meet { margin-top: clamp(24px, 3.5vh, 36px); }
+.meet .block { --h: clamp(76px, 7vw, 104px); width: min(100%, clamp(320px, 41vw, 640px)); }
+.meet .face { display: flex; padding-left: clamp(28px, 2.8vw, 44px); font-family: 'Anybody Variable', 'Archivo Variable', sans-serif; font-size: clamp(21px, 2.3vw, 36px); line-height: 1; font-weight: 850; font-stretch: 112%; letter-spacing: -0.015em; }
+.meet .track { transition: background 0.25s; }
+.meet .block:hover .track { background: #34353e; }
+.meet p { margin-top: 14px; min-height: 1.45em; overflow-wrap: anywhere; }
+.meet a { font-weight: 700; text-decoration-color: var(--yellow); text-decoration-thickness: 2px; text-underline-offset: 4px; }
 .small { margin-top: clamp(32px, 5vh, 56px); display: grid; grid-template-columns: 1.6fr 1.2fr auto; gap: 26px 56px; font-size: 16px; color: #cfcdf0; }
 .small a { color: var(--white); display: inline-block; padding: 4px 0; }
 footer :focus-visible { outline-color: var(--white); }

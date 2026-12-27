@@ -94,6 +94,7 @@ export function shoot(l: Line, opt: Parameters<typeof fly>[1] = {}): Shot {
     events: f.events.map((e) => ({ ...e, t: e.t + ride })),
     tRim: f.tRim + ride,
     settledAt: f.settledAt + ride,
+    net: f.net && { ...f.net, from: f.net.from + ride },
     release: r,
     wide,
     ride,

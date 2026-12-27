@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { BALL_R, BOARD_HIGH, BOARD_LOW, BOARD_U, RIM, RIM_R, WIRE_R } from '../sim/shot.ts';
+import { CORD_R, CORDS, netAt, type NetTape } from '../sim/net.ts';
 import { grainTexture } from './paint.ts';
 import { INK, STAIN, WHITE } from './palette.ts';
 
@@ -198,16 +199,11 @@ export type Hoop = {
   group: THREE.Group;
   lights: (n: number) => void;
   clock: (s: string) => void;
-  /** Kick the net. `amount` is ball speed in m/s. */
-  splash: (amount: number, ballV?: number) => void;
-  rattle: (amount: number) => void;
-  update: (dt: number, ball: THREE.Vector3 | null) => void;
+  /** Net and ring as they were at time `t` of a shot, or hanging still. */
+  play: (tape: NetTape | null, t: number) => void;
+  /** Whether the last `play` changed anything. */
   readonly moving: boolean;
 };
-
-const STRANDS = 12;
-const RINGS = 7;
-const NET = 0.45;
 
 export function buildHoop(): Hoop {
   const group = new THREE.Group();
@@ -394,32 +390,8 @@ export function buildHoop(): Hoop {
   };
   clock('24');
 
-  // Net: a diamond mesh of knots, sprung, drawn as one instanced cord.
-  const n = STRANDS * RINGS;
-  const rest = new Float32Array(n * 3);
-  const pos = new Float32Array(n * 3);
-  const vel = new Float32Array(n * 3);
-  for (let r = 0; r < RINGS; r++) {
-    const q = r / (RINGS - 1);
-    const rad = RIM_R * (1 - 0.42 * q ** 0.8) + 0.004;
-    for (let i = 0; i < STRANDS; i++) {
-      const a = ((i + (r % 2) * 0.5) / STRANDS) * Math.PI * 2;
-      const k = (r * STRANDS + i) * 3;
-      rest[k] = Math.cos(a) * rad;
-      rest[k + 1] = -0.012 - NET * q;
-      rest[k + 2] = Math.sin(a) * rad;
-    }
-  }
-  pos.set(rest);
-  const links: [number, number][] = [];
-  for (let r = 0; r < RINGS - 1; r++)
-    for (let i = 0; i < STRANDS; i++) {
-      const a = r * STRANDS + i;
-      const odd = r % 2;
-      links.push([a, (r + 1) * STRANDS + i]);
-      links.push([a, (r + 1) * STRANDS + ((i + (odd ? 1 : -1) + STRANDS) % STRANDS)]);
-    }
-  const cord = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.0046, 0.0046, 1, 7), new THREE.MeshStandardMaterial({ color: '#f4f4f4', roughness: 0.75 }), links.length);
+  // Net: the knots come from the simulation in sim/net.ts, drawn as one instanced cord.
+  const cord = new THREE.InstancedMesh(new THREE.CylinderGeometry(CORD_R, CORD_R, 1, 7), new THREE.MeshStandardMaterial({ color: '#f4f4f4', roughness: 0.75 }), CORDS.length);
   cord.castShadow = true;
   cord.frustumCulled = false;
   cord.position.set(RIM.u, RIM.v, 0);
@@ -431,8 +403,8 @@ export function buildHoop(): Hoop {
   const U = new THREE.Vector3(0, 1, 0);
   const S = new THREE.Vector3();
   const M = new THREE.Matrix4();
-  const draw = () => {
-    links.forEach(([a, b], i) => {
+  const draw = (pos: Float32Array) => {
+    CORDS.forEach(([a, b], i) => {
       A.fromArray(pos, a * 3);
       B.fromArray(pos, b * 3);
       D.subVectors(B, A);
@@ -443,79 +415,30 @@ export function buildHoop(): Hoop {
     });
     cord.instanceMatrix.needsUpdate = true;
   };
-  draw();
+  draw(netAt(null, 0).knots);
 
   // The rim shakes on its own; everything else never moves again.
   fuse(rim);
   fuse(group);
 
-  let awake = 0;
-  let shake = 0;
-  let shakeV = 0;
+  let moving = false;
+  let last = '';
   return {
     group,
     get moving() {
-      return awake > 0;
+      return moving;
     },
     clock,
     lights: (k) => lamps.forEach((m, i) => (m.emissiveIntensity = i < k ? 6 : 0)),
-    splash(amount) {
-      awake = 2.4;
-      for (let i = STRANDS; i < n; i++) {
-        const q = Math.floor(i / STRANDS) / (RINGS - 1);
-        vel[i * 3 + 1] -= amount * 0.32 * q;
-      }
-    },
-    rattle(amount) {
-      shakeV += amount * 0.35;
-      awake = 2.4;
-      for (let i = STRANDS; i < n; i++) {
-        vel[i * 3] += amount * 0.1;
-        vel[i * 3 + 1] += amount * 0.06;
-      }
-    },
-    update(dt, ball) {
-      if (ball) {
-        const near = Math.abs(ball.x - RIM.u) < 0.4 && ball.y < RIM.v + 0.2 && ball.y > RIM.v - 0.8;
-        if (near) awake = 2.2;
-      }
-      if (awake <= 0) return;
-      awake -= dt;
-      const steps = 3;
-      const h = Math.min(0.033, dt) / steps;
-      for (let s = 0; s < steps; s++) {
-        for (let i = STRANDS; i < n; i++) {
-          const k = i * 3;
-          const q = Math.floor(i / STRANDS) / (RINGS - 1);
-          const stiff = 420 - 250 * q;
-          for (let c = 0; c < 3; c++) {
-            vel[k + c] += (rest[k + c] - pos[k + c]) * stiff * h;
-            vel[k + c] *= 1 - 7.5 * h;
-            pos[k + c] += vel[k + c] * h;
-          }
-          if (ball) {
-            // The ball pushes the cords out as it drops through.
-            const dx = pos[k] + RIM.u - ball.x;
-            const dy = pos[k + 1] + RIM.v - ball.y;
-            const dz = pos[k + 2] - ball.z;
-            const d = Math.hypot(dx, dy, dz);
-            const R = BALL_R + 0.012;
-            if (d < R && Math.hypot(ball.x - RIM.u, ball.z) < RIM_R) {
-              const f = (R - d) / (d || 1);
-              pos[k] += dx * f;
-              pos[k + 1] += dy * f * 0.3;
-              pos[k + 2] += dz * f;
-              vel[k] += dx * f * 14;
-              vel[k + 2] += dz * f * 14;
-              vel[k + 1] -= 1.1 * q;
-            }
-          }
-        }
-      }
-      shakeV += (-shake * 900 - shakeV * 9) * dt;
-      shake += shakeV * dt;
-      rim.rotation.z = -Math.max(-0.06, Math.min(0.06, shake));
-      draw();
+    play(tape, t) {
+      const now = netAt(tape, t);
+      // Hanging still, or stopped at the same instant: nothing to redraw.
+      const key = tape && t > tape.from ? `${tape.from} ${now.still || t}` : '';
+      moving = key !== last;
+      if (!moving) return;
+      last = key;
+      rim.rotation.z = now.tilt;
+      draw(now.knots);
     },
   };
 }

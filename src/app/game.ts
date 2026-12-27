@@ -3,6 +3,7 @@ import { resample, sample, smooth, type Line } from '../sim/line.ts';
 import { spline } from '../sim/spline.ts';
 import { drive, SCALE, type Run } from '../sim/car.ts';
 import { apexOf, type Flight, type P } from '../sim/shot.ts';
+import type { NetTape } from '../sim/net.ts';
 import { shoot, type Shot } from '../sim/throw.ts';
 import { VIEWS, type Look } from './camera.ts';
 import { best, bestRun, offsetsOf, throughOffsets } from '../sim/ideal.ts';
@@ -94,6 +95,10 @@ export class Game {
   /** How much of the road the current stroke has covered. */
   get progress(): number {
     return this.lastS / corner.len;
+  }
+  /** What the net is doing, while the game has the ball in the air. */
+  get net(): { tape: NetTape | null; t: number } | null {
+    return this.phase === 'shoot' || this.phase === 'done' ? { tape: this.flight!.net, t: this.t } : null;
   }
   get busy(): boolean {
     return this.phase !== 'idle' && this.phase !== 'done';
@@ -312,11 +317,9 @@ export class Game {
         const e = flight.events[this.event++];
         if (e.kind === 'rim') {
           this.snd.rim(e.speed);
-          this.w.hoop.rattle(e.speed);
         } else if (e.kind === 'board') this.snd.board();
         else if (e.kind === 'net') {
           this.snd.net();
-          this.w.hoop.splash(e.speed);
           const k = this.result!.void ? 0.35 : this.result!.sector === 'purple' ? 1 : 0.6;
           this.w.arena.cheer(this.still ? 0 : k);
           this.snd.crowd(k);

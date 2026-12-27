@@ -6,6 +6,7 @@ import { clamp, damp, heavy, inOut, lerp, out, smooth, span } from './app/math.t
 import { Game, GRID, indexAt, sAt, WAIT } from './app/game.ts';
 import { Sound } from './app/sound.ts';
 import { Stroke } from './app/stroke.ts';
+import { buildMeet } from './ui/meet.ts';
 import { buildWords } from './ui/words.ts';
 import { film, filmLine, TITLE } from './world/court.ts';
 import { heroLine, perfect } from './sim/track.ts';
@@ -28,6 +29,7 @@ async function run(report: (k: number) => void): Promise<App> {
   const snd = new Sound();
   const game = new Game(w, snd, still);
   buildWords(still, () => snd.tick());
+  buildMeet(() => snd.tick());
 
   const hero = new Stroke(YELLOW, 0.085);
   hero.set(heroLine.p);
@@ -446,9 +448,9 @@ async function run(report: (k: number) => void): Promise<App> {
 
     /* Ball */
     let label: { p: P; text: string } | null = null;
-    let ballPos: THREE.Vector3 | null = null;
+    let shotT = -1;
     if (game.theta > 0 || game.phase === 'drive' || game.phase === 'hinge') {
-      ballPos = w.ball.mesh.position;
+      // The game has the ball.
     } else if (R.hero <= 0) {
       // Drops in, bounces, settles beside the car like a full stop.
       const t = intro - 1.35;
@@ -489,15 +491,13 @@ async function run(report: (k: number) => void): Promise<App> {
         const at = Math.min(flight.path.length - 1, Math.round(t / flight.dt));
         const p = flight.path[at];
         w.placeBall(p, Math.PI / 2, flight.turn[at]);
-        ballPos = w.ball.mesh.position;
+        shotT = t;
         if (t > 0 && t < flight.tRim && !(R.slow > 0)) label = { p, text: `${Math.round(speedAt(perfect, t) * 3.6)} km/h` };
         if (A.slow <= 0)
           for (const e of flight.events)
             if (lastBallT < e.t && t >= e.t) {
-              if (e.kind === 'net') {
-                snd.net();
-                hoop.splash(e.speed);
-              } else if (e.kind === 'floor') snd.bounce(e.speed);
+              if (e.kind === 'net') snd.net();
+              else if (e.kind === 'floor') snd.bounce(e.speed);
             }
       }
       lastBallT = t;
@@ -510,7 +510,7 @@ async function run(report: (k: number) => void): Promise<App> {
     const total = clamp(y / (wordsTop - vh || 1));
     hoop.clock(game.phase === 'drive' || game.phase === 'hinge' ? '3' : String(Math.max(0, Math.round(24 * (1 - total)))));
     hoop.lights(game.phase === 'drawing' ? Math.ceil(game.progress * 5) : R.hero > 0 && A.game < 1 ? Math.min(5, Math.ceil(R.hero * 6)) : 0);
-    hoop.update(dt, ballPos);
+    hoop.play(game.net ? game.net.tape : flight.net, game.net ? game.net.t : shotT);
 
     /* Pad and hint follow the road on screen. */
     if (A.game > 0.5) {
