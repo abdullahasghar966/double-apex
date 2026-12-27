@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { soften, weld } from './weld.ts';
 import ao from './car-ao.json' with { type: 'json' };
 
 /**
@@ -132,38 +133,7 @@ function wing(span: { z: number; x: number; y: number; chord: number; pitch: num
   g.setIndex(idx);
   const flatg = g.toNonIndexed();
   flatg.computeVertexNormals();
-  return smoothNormals(flatg, 0.75);
-}
-
-/** Averages normals of coincident vertices whose faces are within the crease angle. */
-function smoothNormals(g: THREE.BufferGeometry, cosLimit: number): THREE.BufferGeometry {
-  const p = g.attributes.position;
-  const n = g.attributes.normal;
-  const map = new Map<string, number[]>();
-  for (let i = 0; i < p.count; i++) {
-    const k = `${Math.round(p.getX(i) * 2e4)},${Math.round(p.getY(i) * 2e4)},${Math.round(p.getZ(i) * 2e4)}`;
-    const a = map.get(k);
-    if (a) a.push(i);
-    else map.set(k, [i]);
-  }
-  const src = (n.array as Float32Array).slice();
-  for (const ids of map.values())
-    for (const i of ids) {
-      let x = 0;
-      let y = 0;
-      let z = 0;
-      for (const j of ids) {
-        const d = src[i * 3] * src[j * 3] + src[i * 3 + 1] * src[j * 3 + 1] + src[i * 3 + 2] * src[j * 3 + 2];
-        if (d > cosLimit) {
-          x += src[j * 3];
-          y += src[j * 3 + 1];
-          z += src[j * 3 + 2];
-        }
-      }
-      const l = Math.hypot(x, y, z) || 1;
-      n.setXYZ(i, x / l, y / l, z / l);
-    }
-  return g;
+  return soften(flatg, 0.75);
 }
 
 function floorPlate(pts: [number, number][], y: number, t: number): THREE.BufferGeometry {
@@ -516,7 +486,7 @@ function vane(pts: [number, number, number][], t: number, bend: (x: number, y: n
   const p = g.attributes.position;
   for (let i = 0; i < p.count; i++) p.setZ(i, p.getZ(i) + bend(p.getX(i), p.getY(i)));
   g.computeVertexNormals();
-  return smoothNormals(g, 0.7);
+  return soften(g, 0.7);
 }
 
 /** Every solid on the car, in build order. Shared by the page and the occlusion bake. */
@@ -725,8 +695,7 @@ export function carParts() {
   carbon.push(loft([{ x: -0.13, w: 0.1, h: 0.03, y: 0.99, n: 3 }, { x: -0.06, w: 0.15, h: 0.045, y: 0.99, n: 3.4 }, { x: 0.02, w: 0.13, h: 0.036, y: 0.988, n: 3 }], 24, 5), strut([-0.06, 0.93, 0], [-0.06, 0.98, 0], 0.014, 1.6));
   carbon.push(strut([1.33, 0.585, 0], [1.315, 0.74, 0], 0.0042, 1), strut([2.02, 0.4, 0], [2.08, 0.47, 0], 0.0045, 1), strut([2.08, 0.47, 0], [2.14, 0.47, 0], 0.0035, 1));
 
-  const weld = (l: THREE.BufferGeometry[]) => mergeVertices(clean(l), 1e-4);
-  return { paint: weld(paint), carbon: weld(carbon), dark: weld(dark), red: weld(red), white: weld(white), metal: weld(metal) };
+  return { paint: weld(clean(paint)), carbon: weld(clean(carbon)), dark: weld(clean(dark)), red: weld(clean(red)), white: weld(clean(white)), metal: weld(clean(metal)) };
 }
 
 /** Occlusion for each part, 0–255 per vertex, base64. */

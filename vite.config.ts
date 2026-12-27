@@ -1,4 +1,4 @@
-import { writeFileSync } from 'node:fs';
+import { statSync, writeFileSync } from 'node:fs';
 import { basename } from 'node:path';
 import { defineConfig } from 'vite';
 
@@ -23,6 +23,22 @@ export default defineConfig({
             res.end('saved');
           });
         });
+      },
+    },
+    {
+      // Tells the loading page what is coming and how big it is, so its line means something.
+      name: 'weights',
+      transformIndexHtml: {
+        order: 'post',
+        handler(html, ctx) {
+          const list: [string, number][] = [];
+          for (const f of Object.values(ctx.bundle ?? {})) {
+            const big = f.type === 'chunk' ? !f.isEntry : f.fileName.endsWith('.css') || /(anybody|archivo)-latin-standard/.test(f.fileName);
+            if (big) list.push([`/${f.fileName}`, f.type === 'chunk' ? Buffer.byteLength(f.code) : f.source.length]);
+          }
+          if (list.length) list.push(['/crowd.webp', statSync('public/crowd.webp').size]);
+          return html.replace('</body>', `<script type="application/json" id="weights">${JSON.stringify(list)}</script>\n</body>`);
+        },
       },
     },
     {

@@ -1,5 +1,5 @@
 import type { Line } from '../sim/line.ts';
-import type { Result } from './game.ts';
+import { ballWords, type Result } from './game.ts';
 import { corner, HALF, fromTrack } from '../sim/track.ts';
 import { RIM, RIM_R, at, launchThroughApex } from '../sim/shot.ts';
 import { peak } from '../sim/ideal.ts';
@@ -118,7 +118,7 @@ export function drawCard(line: Line, r: Result): HTMLCanvasElement {
   };
   col(60, 'Car', r.void ? 'Deleted' : `${r.time.toFixed(3)} s`, r.void ? 'Track limits' : `${r.gap > 0 ? '+' : '−'}${Math.abs(r.gap).toFixed(3)} to the target`);
   const miss = r.miss === null ? 'Too low' : `${Math.round(Math.abs(r.miss) * 100)} cm ${r.miss > 0 ? 'long' : 'short'}`;
-  col(560, 'Ball', r.made ? 'In' : miss, r.made ? (r.swish ? 'Nothing but net' : 'Off the rim') : `Peaked at ${r.apex.v.toFixed(2)} m`);
+  col(560, 'Ball', r.made ? 'In' : miss, ballWords(r));
   x.font = f(28, 500, '');
   x.fillText('One line, driven and then shot.', 60, 1285);
   const host = location.hostname === 'localhost' ? '' : location.host;

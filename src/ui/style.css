@@ -1,5 +1,6 @@
-@import '@fontsource-variable/anybody/standard.css';
-@import '@fontsource-variable/archivo/standard.css';
+/* Latin only: the page has no use for the other subsets. */
+@font-face { font-family: 'Anybody Variable'; font-display: swap; font-weight: 100 900; font-stretch: 50% 150%; src: url('@fontsource-variable/anybody/files/anybody-latin-standard-normal.woff2') format('woff2-variations'); }
+@font-face { font-family: 'Archivo Variable'; font-display: swap; font-weight: 100 900; font-stretch: 62% 125%; src: url('@fontsource-variable/archivo/files/archivo-latin-standard-normal.woff2') format('woff2-variations'); }
 
 :root {
   --ink: #0b0b16;

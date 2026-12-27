@@ -19,6 +19,8 @@ export type Result = {
   void: boolean;
   made: boolean;
   swish: boolean;
+  bank: boolean;
+  touched: Flight['touched'];
   miss: number | null;
   apex: P;
   min: number;
@@ -106,7 +108,6 @@ export class Game {
     this.phase = 'drawing';
     this.say = '';
     this.trail.hide();
-    this.ghost.hide();
     const start = fromTrack(corner, 0, Math.max(-0.59, Math.min(0.59, o)));
     this.raw = [start];
     this.lastS = 0;
@@ -179,6 +180,8 @@ export class Game {
       void: this.limitAt >= 0,
       made: this.flight.made,
       swish: this.flight.swish,
+      bank: this.flight.bank,
+      touched: this.flight.touched,
       miss: this.flight.miss,
       apex: apexOf(this.launch),
       min: this.run.min,
@@ -254,9 +257,9 @@ export class Game {
     if (this.phase === 'shoot' || this.phase === 'done') {
       const t = Math.max(0, this.t);
       const i = Math.min(flight.path.length - 1, Math.round(t / flight.dt));
-      this.w.placeBall(flight.path[i], Math.PI / 2);
+      this.w.placeBall(flight.path[i], Math.PI / 2, flight.turn[i]);
       if (this.phase === 'shoot') this.shot = 'rim';
-      const seen = Math.min(i, Math.round((flight.tRim + 0.02) / flight.dt));
+      const seen = Math.min(i, Math.round(Math.max(flight.tRim + 0.02, flight.settledAt) / flight.dt));
       if (this.phase === 'shoot') {
         const pts: P[] = [];
         for (let k = 0; k <= seen; k += 4) pts.push(flight.path[k]);
@@ -277,7 +280,7 @@ export class Game {
           this.snd.crowd(k);
         } else this.snd.bounce(e.speed);
       }
-      if (this.phase === 'shoot' && t > flight.tRim + 0.75) this.finishRun();
+      if (this.phase === 'shoot' && t > Math.max(flight.tRim + 0.75, flight.settledAt + 0.45)) this.finishRun();
       return;
     }
     if (this.phase === 'back') {
@@ -308,7 +311,7 @@ export class Game {
     $('verdict').textContent = r.void
       ? r.made
         ? 'It counts. The lap doesn’t.'
-        : 'Off the road, off the rim.'
+        : 'Off the road, and no basket.'
       : both
         ? r.gap < -0.0005
           ? 'You beat it.'
@@ -324,14 +327,12 @@ export class Game {
     $('r-car-sub').textContent = r.void
       ? 'All four wheels crossed the white line.'
       : `${Math.abs(r.gap) < 0.0005 ? 'Level with' : `${r.gap > 0 ? '+' : '−'}${Math.abs(r.gap).toFixed(3)} to`} the target. Slowest point ${Math.round(r.min * 3.6)}\u00a0km/h.`;
-    $('r-ball').textContent = r.made ? (r.swish ? 'Nothing but net' : 'Off the rim and in') : r.miss === null ? 'Never reached the rim' : `${cm(r.miss)} ${r.miss > 0 ? 'long' : 'short'}`;
+    $('r-ball').textContent = ballWords(r);
     $('r-ball-sub').textContent = r.made
       ? `Peaked at ${r.apex.v.toFixed(2)} m.`
       : r.miss === null
         ? 'Your line has to peak higher than the rim.'
-        : r.miss > 0
-          ? 'Peak a little earlier, or a little lower.'
-          : 'Peak a little later, or a little higher.';
+        : `${cm(r.miss)} ${r.miss > 0 ? 'long. Peak a little earlier, or a little lower.' : 'short. Peak a little later, or a little higher.'}`;
     this.panel('result');
     this.snd.verdict(r.made && !r.void);
     if (r.made && !r.void) {
@@ -345,7 +346,9 @@ export class Game {
   reset(hinge: boolean): void {
     this.trail.hide();
     this.drawn.hide();
-    this.ghost.hide();
+    // Leave the last attempt on the road, faintly, to correct against.
+    if (this.line && hinge) this.ghost.set(this.line.p);
+    else this.ghost.hide();
     this.snd.quiet();
     if (hinge && this.theta > 0) {
       this.phase = 'back';
@@ -406,6 +409,13 @@ export class Game {
     $('best').hidden = !b;
     if (b) $('best').textContent = `Your best, shot made: ${b.toFixed(3)} s`;
   }
+}
+
+/** What the ball did, in the words a commentator would use. */
+export function ballWords(r: Result): string {
+  if (r.made) return r.swish ? 'Nothing but net' : r.bank ? 'Banked in' : r.touched.rim > 1 ? 'Rattled in' : 'Off the rim and in';
+  if (r.miss === null) return 'Never reached the rim';
+  return r.touched.rim ? 'Rimmed out' : r.touched.board ? 'Off the glass' : 'Airball';
 }
 
 const pick = (l: Line, s: number): P => {

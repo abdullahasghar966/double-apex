@@ -1,6 +1,6 @@
 import './ui/style.css';
 import * as THREE from 'three';
-import { buildWorld } from './app/world.ts';
+import { breathe, buildWorld } from './app/world.ts';
 import { apply, cranePose, FILM, GAME, heroPose, mix, mixFrame, planePose, type Pose } from './app/camera.ts';
 import { clamp, damp, heavy, inOut, lerp, out, smooth, span } from './app/math.ts';
 import { Game, GRID, indexAt, sAt, WAIT } from './app/game.ts';
@@ -19,9 +19,11 @@ const $ = <T extends Element = HTMLElement>(s: string) => document.querySelector
 const still = matchMedia('(prefers-reduced-motion: reduce)').matches || (import.meta.env.DEV && location.search === '?still');
 const root = document.documentElement;
 
-function start(): void {
+type App = { open: () => void };
+
+async function run(report: (k: number) => void): Promise<App> {
   const canvas = $<HTMLCanvasElement>('#stage');
-  const w = buildWorld(canvas);
+  const w = await buildWorld(canvas, (k) => report(k * 0.7));
   const { stage, hoop } = w;
   const snd = new Sound();
   const game = new Game(w, snd, still);
@@ -38,6 +40,10 @@ function start(): void {
 
   $('#stake').textContent = `The fastest way round takes ${fastestRun.time.toFixed(3)} s, and throws the ball ${fastestMiss.toFixed(1)}\u00a0m past the rim. The best line that also scores takes ${bestRun.time.toFixed(3)}\u00a0s. Beat it.`;
   $('#target').textContent = `Target: ${bestRun.time.toFixed(3)}\u00a0s, with the shot made.`;
+
+  // Until the doors open, two frames are drawn to warm everything up and then it waits.
+  let open = false;
+  let warmed = 0;
 
   /* Layout */
   const beats = [...document.querySelectorAll<HTMLElement>('.beat')];
@@ -56,6 +62,8 @@ function start(): void {
     tops = beats.map((b) => b.offsetTop);
     runs = beats.map((b) => Math.max(1, b.offsetHeight - vh));
     wordsTop = words.offsetTop;
+    // Resizing wipes the canvas, so it needs a fresh picture even behind closed doors.
+    warmed = 0;
     wake();
   };
 
@@ -279,6 +287,10 @@ function start(): void {
   const frame = (now: number) => {
     requestAnimationFrame(frame);
     if (held.on) return;
+    if (!open) {
+      if (warmed++ > 1) return;
+      last = now;
+    }
     const dt = Math.min(intro < 5 ? 0.12 : 0.05, (now - last) / 1000);
     const real = now - last;
     last = now;
@@ -288,7 +300,7 @@ function start(): void {
     if (y !== target) wake(0.4);
     if (intro < 5 || game.phase !== 'idle' || w.arena.people.seated.value < 1) wake(0.4);
     awake -= dt;
-    if (intro < 99) intro += dt;
+    if (intro < 99 && open) intro += dt;
     if (awake <= 0 || y > wordsTop + 4) {
       if (y > wordsTop + 4) {
         tag.hidden = true;
@@ -442,8 +454,9 @@ function start(): void {
       } else {
         const shown = span(R.slow, 0.05, 0.62);
         t = A.slow > 0 ? (R.slow > 0 ? shown * flight.tRim : endT * (1 - inOut(A.slow))) : span(R.shot, 0.06, 0.95) * endT;
-        const p = flight.path[Math.min(flight.path.length - 1, Math.round(t / flight.dt))];
-        w.placeBall(p, Math.PI / 2);
+        const at = Math.min(flight.path.length - 1, Math.round(t / flight.dt));
+        const p = flight.path[at];
+        w.placeBall(p, Math.PI / 2, flight.turn[at]);
         ballPos = w.ball.mesh.position;
         if (t > 0 && t < flight.tRim && !(R.slow > 0)) label = { p, text: `${Math.round(speedAt(perfect, t) * 3.6)} km/h` };
         if (A.slow <= 0)
@@ -540,22 +553,42 @@ function start(): void {
   measure();
   document.fonts.ready.then(measure);
   if ('ResizeObserver' in window) new ResizeObserver(measure).observe(document.querySelector('main')!);
-  stage.renderer.compile(stage.scene, stage.camera);
-  requestAnimationFrame((t) => {
-    last = t;
-    frame(t);
-  });
+  await w.arena.people.ready;
+  report(0.8);
+  // Shaders are built for the camera's own target, off the main thread where the browser can.
+  stage.renderer.setRenderTarget(stage.lens.rt);
+  await stage.renderer.compileAsync(stage.scene, stage.camera);
+  stage.renderer.setRenderTarget(null);
+  report(0.95);
+  await breathe();
+  wake(1);
+  requestAnimationFrame(frame);
+  await breathe();
+  await breathe();
+  report(1);
   if (import.meta.env.DEV)
     void import('./dev.ts').then((d) => {
       d.install(w, game);
       held = d.frozen;
     });
+  return {
+    open() {
+      open = true;
+      last = performance.now();
+      measure();
+      wake(2);
+    },
+  };
 }
 
-try {
-  start();
-} catch (e) {
-  console.error(e);
-  $('#nogl').hidden = false;
-  document.querySelectorAll<HTMLElement>('.beat').forEach((b) => (b.style.height = 'auto'));
+/** Builds everything, reporting 0–1. The page stays shut until `open`. */
+export async function start(report: (k: number) => void): Promise<App> {
+  try {
+    return await run(report);
+  } catch (e) {
+    console.error(e);
+    $('#nogl').hidden = false;
+    document.querySelectorAll<HTMLElement>('.beat').forEach((b) => (b.style.height = 'auto'));
+    return { open: () => {} };
+  }
 }

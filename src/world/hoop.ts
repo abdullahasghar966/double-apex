@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
-import { BALL_R, BOARD_HIGH, BOARD_LOW, BOARD_U, RIM, RIM_R } from '../sim/shot.ts';
+import { BALL_R, BOARD_HIGH, BOARD_LOW, BOARD_U, RIM, RIM_R, WIRE_R } from '../sim/shot.ts';
 import { grainTexture } from './paint.ts';
 import { INK, STAIN, WHITE } from './palette.ts';
 
@@ -233,7 +233,7 @@ export function buildHoop(): Hoop {
   rim.position.set(BOARD_U, RIM.v, 0);
   group.add(rim);
   const orange = new THREE.MeshPhysicalMaterial({ color: '#d2360c', roughness: 0.34, metalness: 0.25, clearcoat: 0.7, clearcoatRoughness: 0.2 });
-  const t = new THREE.TorusGeometry(RIM_R + 0.009, 0.0092, 18, 96);
+  const t = new THREE.TorusGeometry(RIM_R + WIRE_R, WIRE_R, 18, 96);
   t.rotateX(Math.PI / 2);
   add(t, orange, RIM.u - BOARD_U, 0, 0, rim);
   const rod = new THREE.TorusGeometry(RIM_R + 0.009, 0.004, 8, 96);

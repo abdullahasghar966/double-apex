@@ -9,9 +9,21 @@ export class People {
   /** 0 until everyone has taken their seat. */
   readonly seated = { value: 0 };
   private here = false;
+  /** Resolves when the picture is in, or has failed: an empty stand is no reason to hold the door. */
+  readonly ready: Promise<void>;
 
   constructor() {
-    this.texture = new THREE.TextureLoader().load('/crowd.webp', () => (this.here = true));
+    let arrived = () => {};
+    this.ready = new Promise((ok) => (arrived = ok));
+    this.texture = new THREE.TextureLoader().load(
+      '/crowd.webp',
+      () => {
+        this.here = true;
+        arrived();
+      },
+      undefined,
+      () => arrived(),
+    );
     this.texture.colorSpace = THREE.SRGBColorSpace;
     this.texture.anisotropy = 4;
   }

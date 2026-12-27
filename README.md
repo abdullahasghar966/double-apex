@@ -13,12 +13,16 @@ The two sports want different things. The fastest legal line takes 2.266 s and t
 - **Both are slowest at the apex.** The speed traces in the film come straight from the two simulations.
 - **Made from scratch.** Car, ball, net, hoop, hardwood, crowd and every sound come from code in this repo. No stock models, photographs, textures or recordings.
 
+## The loading page
+
+A car circles a ring with a ball bouncing in the middle. The line behind the car is real progress: most of it is bytes received, the rest is parts of the arena built. When it closes, the ring tips up and becomes the rim, the ball drops through, and the page opens through the hoop. It is inline in the page and weighs a few kilobytes, repeat visitors skip the ending, and if a file fails it says so and offers a reload. ([`src/boot.ts`](src/boot.ts))
+
 ## How it works
 
 | Part | Approach |
 | --- | --- |
 | Car handling | Quasi-steady-state lap simulation: grip-limited speed from curvature with downforce, then a forward pass for traction and power and a backward pass for braking. [`src/sim/car.ts`](src/sim/car.ts) |
-| Ball flight | Fixed-step flight with rim, glass, net and floor contacts. A near miss has half its error forgiven. [`src/sim/shot.ts`](src/sim/shot.ts) |
+| Ball flight | Rigid-body flight at 1,920 steps a second with a regulation ring, ball and glass. Contacts are resolved at the true nearest point with energy loss and friction against the ball's spin, so swishes, rattles, banks and rim-outs all come out of the simulation. No assist, no randomness; air resistance is left out. Tuned with [`scripts/tune-shot.ts`](scripts/tune-shot.ts). [`src/sim/shot.ts`](src/sim/shot.ts) |
 | Target times | Multi-start coordinate search over 11 offsets across the road, under the same track limits as the player. [`scripts/fit-ideal.ts`](scripts/fit-ideal.ts) |
 | Floor | All markings are geometry sharing one shader. Layers are drawn top first behind a stencil, so each pixel is shaded once. [`src/world/paint.ts`](src/world/paint.ts) |
 | Reflections | One mirrored pass at reduced size, softened by mip level. [`src/world/mirror.ts`](src/world/mirror.ts) |

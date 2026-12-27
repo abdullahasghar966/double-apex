@@ -7,11 +7,15 @@ export type P = { u: number; v: number };
 export const G = 9.81;
 export const RIM: P = { u: 3.62, v: 3.05 };
 export const RELEASE: P = { u: -3.62, v: 2.2 };
+/** Regulation ring: 45.72 cm across the inside, bent from 5/8-inch rod, 3.05 m up. */
 export const RIM_R = 0.2286;
-export const BALL_R = 0.12;
+export const WIRE_R = 0.0079;
+/** Size 7: 74.9 cm around, 23.8 cm across. */
+export const BALL_R = 0.1192;
 export const BOARD_U = RIM.u + RIM_R + 0.152;
 export const BOARD_LOW = 2.9;
 export const BOARD_HIGH = 3.97;
+const BOARD_HALF = 0.915;
 
 export type Launch = { u0: number; v0: number; vu: number; vv: number };
 
@@ -53,98 +57,202 @@ export function entryAngle(l: Launch): number {
   return (Math.atan2(-(l.vv - G * t), l.vu) * 180) / Math.PI;
 }
 
+export type Contact = { t: number; kind: 'rim' | 'board' | 'net' | 'floor'; speed: number };
 export type Flight = {
-  /** Ball centre every DT seconds. */
-  path: P[];
+  /** Ball centre every `dt` seconds. `w` is sideways, out of the plane of the shot. */
+  path: (P & { w: number })[];
+  /** Rotation about the sideways axis at the same instants. Positive is backspin. */
+  turn: number[];
   dt: number;
   made: boolean;
+  /** Went in without touching iron or glass. */
   swish: boolean;
-  /** Distance past (+) or short of (−) the rim centre at rim height, before assist. */
+  /** Went in, glass first. */
+  bank: boolean;
+  /** What it touched before the outcome was settled. */
+  touched: { rim: number; board: number };
+  /** Distance past (+) or short of (−) the rim centre at rim height, had nothing been in the way. */
   miss: number | null;
-  events: { t: number; kind: 'rim' | 'board' | 'net' | 'floor'; speed: number }[];
+  events: Contact[];
   tRim: number;
+  /** When there was no longer any doubt. */
+  settledAt: number;
 };
 
-const DT = 1 / 480;
+/** How surfaces give energy back (`e`) and grip a spinning ball (`mu`). See scripts/tune-shot.ts. */
+export type Surface = { e: number; mu: number };
+export const SURFACES = {
+  /** A breakaway ring flexes, so it is duller than the glass. */
+  rim: { e: 0.55, mu: 0.45 },
+  board: { e: 0.72, mu: 0.4 },
+  /** Dropped from 1.83 m, the top of a game ball must come back to 1.32–1.42 m. */
+  floor: { e: 0.785, mu: 0.6 },
+};
+/** A jump shot leaves the hand turning backwards about two and a half times a second. */
+export const BACKSPIN = 2.5 * Math.PI * 2;
+
+const STEP = 1 / 1920;
+const KEEP = 4;
+/** Thin shell: moment of inertia is k·m·r². */
+const SHELL = 2 / 3;
 
 /**
- * Flies the ball in the shot plane with rim, board, net and floor contacts.
- * `touch` forgives that share of the error for shots that are already close.
+ * Rigid-body flight. Every step applies gravity, finds the nearest point of the
+ * ring, bracket, glass and floor, and answers a contact with an impulse along the
+ * line through that point plus friction against the ball's spin. Nothing is
+ * steered and nothing is random: whether it drops is decided here and only here.
  */
-export function fly(launch: Launch, touch = 0.5, seconds = 3.4): Flight {
-  const l = { ...launch };
-  let miss: number | null = null;
-  const tr = timeAtRim(l);
-  if (tr !== null) {
-    miss = at(l, tr).u - RIM.u;
-    if (Math.abs(miss) < 0.6) l.vu = (RIM.u + miss * (1 - touch) - l.u0) / tr;
-  }
-  let { u0: u, v0: v } = l;
+export function fly(l: Launch, opt: { seconds?: number; spin?: number; side?: number; surfaces?: typeof SURFACES } = {}): Flight {
+  const { seconds = 3.4, spin = BACKSPIN, side = 0, surfaces = SURFACES } = opt;
+  let u = l.u0;
+  let v = l.v0;
+  let w = 0;
   let vu = l.vu;
   let vv = l.vv;
-  const path: P[] = [{ u, v }];
-  const events: Flight['events'] = [];
+  let vw = side;
+  let su = 0;
+  let sv = 0;
+  let sw = spin;
+  let angle = 0;
+  const path: Flight['path'] = [{ u, v, w }];
+  const turn = [0];
+  const events: Contact[] = [];
+  const last = { rim: -1, board: -1, floor: -1 };
+  const touched = { rim: 0, board: 0 };
   let made = false;
-  let touched = false;
-  const n = Math.round(seconds / DT);
-  const posts = [RIM.u - RIM_R, RIM.u + RIM_R];
-  let lastRim = -1;
-  let restingFloor = false;
+  let clean = true;
+  let bank = false;
+  let above = false;
+  let settled = false;
+  let settledAt = seconds;
+  let resting = false;
 
+  /** Ball meets a solid whose nearest point lies `gap` from the centre, along the unit normal n. */
+  const hit = (kind: 'rim' | 'board' | 'floor', nu: number, nv: number, nw: number, depth: number, t: number) => {
+    u += nu * depth;
+    v += nv * depth;
+    w += nw * depth;
+    const vn = vu * nu + vv * nv + vw * nw;
+    if (vn >= 0) return;
+    const s = surfaces[kind];
+    // A ball that barely touches settles instead of buzzing.
+    const e = -vn < 0.25 ? 0 : s.e;
+    const jn = -(1 + e) * vn;
+    // Velocity of the skin at the contact: r × ω for r = −R·n.
+    const cu = vu - BALL_R * (sv * nw - sw * nv);
+    const cv = vv - BALL_R * (sw * nu - su * nw);
+    const cw = vw - BALL_R * (su * nv - sv * nu);
+    const cn = cu * nu + cv * nv + cw * nw;
+    const tu = cu - cn * nu;
+    const tv = cv - cn * nv;
+    const tw = cw - cn * nw;
+    const slip = Math.hypot(tu, tv, tw);
+    vu += jn * nu;
+    vv += jn * nv;
+    vw += jn * nw;
+    if (slip > 1e-6) {
+      // Friction stops the slip if it can, and otherwise pulls as hard as the grip allows.
+      const jt = Math.min(slip / (1 + 1 / SHELL), s.mu * jn);
+      const du = -tu / slip;
+      const dv = -tv / slip;
+      const dw = -tw / slip;
+      vu += jt * du;
+      vv += jt * dv;
+      vw += jt * dw;
+      const k = -jt / (SHELL * BALL_R);
+      su += k * (nv * dw - nw * dv);
+      sv += k * (nw * du - nu * dw);
+      sw += k * (nu * dv - nv * du);
+    }
+    if (-vn > 0.3 && t - last[kind] > 0.03) {
+      events.push({ t, kind, speed: -vn });
+      if (kind !== 'floor' && !settled) touched[kind]++;
+    }
+    last[kind] = t;
+    if (kind === 'board' && clean && !made) bank = true;
+    if (kind !== 'floor' && !made) clean = false;
+  };
+  /** Nearest point on an axis-aligned block. */
+  const block = (kind: 'rim' | 'board', u0: number, u1: number, v0: number, v1: number, half: number, t: number) => {
+    const pu = Math.min(u1, Math.max(u0, u));
+    const pv = Math.min(v1, Math.max(v0, v));
+    const pw = Math.min(half, Math.max(-half, w));
+    const du = u - pu;
+    const dv = v - pv;
+    const dw = w - pw;
+    const d = Math.hypot(du, dv, dw);
+    if (d < BALL_R && d > 1e-9) hit(kind, du / d, dv / d, dw / d, BALL_R - d, t);
+  };
+
+  const n = Math.round(seconds / STEP);
   for (let i = 1; i <= n; i++) {
-    const t = i * DT;
-    if (!restingFloor) vv -= G * DT;
+    const t = i * STEP;
     const pv = v;
-    u += vu * DT;
-    v += vv * DT;
+    if (!resting) vv -= G * STEP;
+    u += vu * STEP;
+    v += vv * STEP;
+    w += vw * STEP;
+    angle += sw * STEP;
 
-    for (const p of posts) {
-      const du = u - p;
-      const dv = v - RIM.v;
-      const d = Math.hypot(du, dv);
-      if (d < BALL_R + 0.009 && !made) {
-        const nu = du / d;
-        const nv = dv / d;
-        const vn = vu * nu + vv * nv;
-        u = p + nu * (BALL_R + 0.0091);
-        v = RIM.v + nv * (BALL_R + 0.0091);
-        if (vn < 0) {
-          vu -= 1.52 * vn * nu;
-          vv -= 1.52 * vn * nv;
-          if (t - lastRim > 0.05) events.push({ t, kind: 'rim', speed: -vn });
-          lastRim = t;
-          touched = true;
-        }
+    if (v > RIM.v - 0.6 && u > RIM.u - 0.7) {
+      // The ring is a torus: its nearest point is on the circle through the middle of the rod.
+      const ru = u - RIM.u;
+      const flat = Math.hypot(ru, w);
+      if (flat > 1e-6) {
+        const c = RIM_R + WIRE_R;
+        const du = ru - (ru / flat) * c;
+        const dw = w - (w / flat) * c;
+        const dv = v - RIM.v;
+        const d = Math.hypot(du, dv, dw);
+        const reach = BALL_R + WIRE_R;
+        if (d < reach) hit('rim', du / d, dv / d, dw / d, reach - d, t);
       }
+      // Bracket between ring and glass, then the glass itself.
+      block('rim', RIM.u + RIM_R + WIRE_R, BOARD_U, RIM.v - 0.02, RIM.v + 0.004, 0.065, t);
+      block('board', BOARD_U, BOARD_U + 0.03, BOARD_LOW, BOARD_HIGH, BOARD_HALF, t);
     }
-    if (u + BALL_R > BOARD_U && u < BOARD_U && v > BOARD_LOW - 0.05 && v < BOARD_HIGH + 0.05 && vu > 0) {
-      events.push({ t, kind: 'board', speed: vu });
-      u = BOARD_U - BALL_R;
-      vu *= -0.62;
-      touched = true;
-    }
-    if (!made && vv < 0 && pv >= RIM.v && v < RIM.v && Math.abs(u - RIM.u) < RIM_R) {
+
+    const over = Math.hypot(u - RIM.u, w) < RIM_R;
+    if (pv >= RIM.v && v < RIM.v && over) {
       made = true;
-      events.push({ t, kind: 'net', speed: -vv });
+      events.push({ t, kind: 'net', speed: Math.max(0, -vv) });
+    } else if (made && !settled && pv < RIM.v && v >= RIM.v) {
+      // Popped back up through the ring: it has not scored yet.
+      made = false;
+      events.splice(events.findIndex((e) => e.kind === 'net'), 1);
     }
-    // The net catches the ball for the 45 cm below the rim.
-    if (made && v < RIM.v && v > RIM.v - 0.45) {
-      vu += (RIM.u - u) * 60 * DT - vu * 9 * DT;
-      vv -= vv * 3.2 * DT;
+    // Once it has been up there and dropped clear of the ring, the outcome stands.
+    if (v > RIM.v) above = true;
+    if (!settled && (above ? v < RIM.v - BALL_R : i > n / 2)) {
+      settled = true;
+      settledAt = t;
     }
-    if (v < BALL_R && vv < 0) {
-      v = BALL_R;
-      if (-vv > 0.5) {
-        events.push({ t, kind: 'floor', speed: -vv });
-        vv *= -0.74;
-        vu *= 0.92;
-      } else {
+
+    // Cords: once it has scored they gather the ball in and slow it down.
+    if (made && v < RIM.v - 0.03 && v > RIM.v - 0.47) {
+      vu += ((RIM.u - u) * 60 - vu * 9) * STEP;
+      vw += (-w * 60 - vw * 9) * STEP;
+      vv -= vv * 3.2 * STEP;
+      sw -= sw * 2 * STEP;
+    }
+
+    if (v < BALL_R) {
+      hit('floor', 0, 1, 0, BALL_R - v, t);
+      if (Math.abs(vv) < 0.12) {
         vv = 0;
-        restingFloor = true;
+        resting = true;
       }
     }
-    if (restingFloor) vu *= 1 - 0.6 * DT;
-    path.push({ u, v });
+    if (resting) {
+      vu *= 1 - 0.5 * STEP;
+      vw *= 1 - 0.5 * STEP;
+      sw = -vu / BALL_R;
+    }
+    if (i % KEEP === 0) {
+      path.push({ u, v, w });
+      turn.push(angle);
+    }
   }
-  return { path, dt: DT, made, swish: made && !touched, miss, events, tRim: tr ?? 1.4 };
+  const tr = timeAtRim(l);
+  return { path, turn, dt: STEP * KEEP, made, swish: made && clean, bank: made && bank, touched, miss: tr === null ? null : at(l, tr).u - RIM.u, events, tRim: tr ?? 1.4, settledAt };
 }
