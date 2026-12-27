@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { NIGHT } from './palette.ts';
+import { Lens } from './lens.ts';
 import { Mirror } from './mirror.ts';
-import { mirrorUniforms } from './paint.ts';
+import { mirrorUniforms, resolution } from './paint.ts';
 
 export type Stage = {
   renderer: THREE.WebGLRenderer;
@@ -11,9 +12,12 @@ export type Stage = {
   focus: (x: number, z: number, half: number) => void;
   resize: () => void;
   quality: (dpr: number) => void;
+  lens: Lens;
   /** Objects the floor should not see. */
   unmirrored: THREE.Object3D[];
+  /** Draws the scene into the camera. Follow with `inset` if wanted, then `present`. */
   render: () => void;
+  present: () => void;
   /** Second camera in a box, given in CSS pixels from the top left. */
   inset: (cam: THREE.PerspectiveCamera, x: number, y: number, w: number, h: number) => void;
   /** Redraw shadows on the next frame. */
@@ -34,8 +38,11 @@ function surroundings(renderer: THREE.WebGLRenderer): THREE.Texture {
     const a = (i / 20) * Math.PI * 2;
     panel(Math.cos(a) * 9, 6.8, Math.sin(a) * 7, 1.15, 0.42, 26);
   }
-  panel(0, 9, 0, 5.5, 0.5, 10);
-  panel(0, 9, 2.4, 5.5, 0.3, 8);
+  // Two long banks run the length of the floor: they draw the highlight along a flank.
+  panel(0, 6.2, 4.6, 13, 0.34, 17);
+  panel(0, 7.4, -3.2, 13, 0.42, 15);
+  panel(0, 9, 0.6, 11, 0.26, 12);
+  panel(0, 2.6, 9.2, 15, 0.5, 1.1, [0.8, 0.88, 1]);
   // Stands, faintly lit, and the LED boards.
   for (let i = 0; i < 16; i++) {
     const a = (i / 16) * Math.PI * 2;
@@ -48,13 +55,13 @@ function surroundings(renderer: THREE.WebGLRenderer): THREE.Texture {
   floor.position.y = -0.6;
   s.add(floor);
   const g = new THREE.PMREMGenerator(renderer);
-  const t = g.fromScene(s, 0.008).texture;
+  const t = g.fromScene(s, 0.004, 0.1, 100, { size: 512 }).texture;
   g.dispose();
   return t;
 }
 
 export function buildStage(canvas: HTMLCanvasElement): Stage {
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, stencil: true, powerPreference: 'high-performance' });
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.02;
   renderer.shadowMap.enabled = true;
@@ -86,6 +93,9 @@ export function buildStage(canvas: HTMLCanvasElement): Stage {
 
   const unmirrored: THREE.Object3D[] = [];
   const mirror = new Mirror(unmirrored);
+  const lens = new Lens();
+  let box: [number, number, number, number] = [0, 0, 0, 0];
+  let shot = 0;
   Object.assign(mirrorUniforms, mirror.uniforms);
 
   let dpr = Math.min(2, window.devicePixelRatio || 1);
@@ -95,6 +105,8 @@ export function buildStage(canvas: HTMLCanvasElement): Stage {
     renderer.setPixelRatio(dpr);
     renderer.setSize(w, h, false);
     mirror.resize(w, h);
+    lens.resize(Math.round(w * dpr), Math.round(h * dpr));
+    resolution.value.set(w * dpr, h * dpr);
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
   };
@@ -108,6 +120,7 @@ export function buildStage(canvas: HTMLCanvasElement): Stage {
     camera,
     resize,
     unmirrored,
+    lens,
     quality(v) {
       dpr = v;
       resize();
@@ -141,12 +154,19 @@ export function buildStage(canvas: HTMLCanvasElement): Stage {
       mirror.uniforms.uMirrorK.value = 0;
       cam.aspect = w / h;
       cam.updateProjectionMatrix();
-      renderer.setScissorTest(true);
-      renderer.setScissor(x, H - y - h, w, h);
-      renderer.setViewport(x, H - y - h, w, h);
+      const W = canvas.clientWidth;
+      const rt = lens.rt;
+      const v = [x, H - y - h, w, h].map((n) => Math.round(n * dpr)) as [number, number, number, number];
+      rt.scissorTest = true;
+      rt.scissor.set(...v);
+      rt.viewport.set(...v);
+      renderer.setRenderTarget(rt);
       renderer.render(scene, cam);
-      renderer.setScissorTest(false);
-      renderer.setViewport(0, 0, canvas.clientWidth, H);
+      renderer.setRenderTarget(null);
+      rt.scissorTest = false;
+      rt.scissor.set(0, 0, rt.width, rt.height);
+      rt.viewport.set(0, 0, rt.width, rt.height);
+      box = [x / W, (H - y - h) / H, (x + w) / W, (H - y) / H];
       mirror.uniforms.uMirrorK.value = k;
     },
     disturb() {
@@ -158,7 +178,13 @@ export function buildStage(canvas: HTMLCanvasElement): Stage {
       const k = Math.min(1, Math.max(0, (0.93 + f.y) / 0.2));
       // Shadows are drawn once per frame, by whichever pass comes first.
       mirror.render(renderer, scene, camera, k);
+      box = [0, 0, 0, 0];
+      renderer.setRenderTarget(lens.rt);
       renderer.render(scene, camera);
+      renderer.setRenderTarget(null);
+    },
+    present() {
+      lens.present(renderer, box, (shot = (shot + 17.31) % 600));
     },
   };
 }

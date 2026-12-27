@@ -81,6 +81,10 @@ export type PaintOptions = {
   layer: number;
   /** wood = lacquered maple, stain = colour soaked into it, coat = opaque court paint, tar = asphalt, mark = road paint. */
   kind: 'wood' | 'stain' | 'coat' | 'tar' | 'mark';
+  /** A thin line: geometry carries `aOut`, and the line is never drawn under a pixel wide, only fainter. */
+  thin?: boolean;
+  /** Marks its pixels so lines painted under it stay under it. */
+  covers?: boolean;
   wear?: number;
   /** Multiply by the `aTint` vertex attribute (rubber on the racing line). */
   tint?: boolean;
@@ -93,6 +97,9 @@ export type Paint = THREE.MeshStandardMaterial & { reveal: { value: number } };
 /** Set once by the stage, before the first compile. */
 export const mirrorUniforms: Record<string, { value: unknown }> = {};
 
+/** Size of the picture in pixels, for lines. */
+export const resolution = { value: new THREE.Vector2(1, 1) };
+
 export function paint(o: PaintOptions): Paint {
   const rough = o.kind === 'tar' || o.kind === 'mark';
   const boards = o.kind === 'wood' || o.kind === 'stain';
@@ -102,8 +109,21 @@ export function paint(o: PaintOptions): Paint {
   // Floor layers are drawn top first. The stencil keeps lower ones from shading pixels nobody will see.
   m.stencilWrite = true;
   m.stencilRef = 1;
-  m.stencilFunc = THREE.NotEqualStencilFunc;
+  m.stencilFunc = THREE.GreaterStencilFunc;
   m.stencilZPass = THREE.ReplaceStencilOp;
+  if (o.covers) {
+    // Passes on untouched pixels only (bit 0 clear), and leaves a 2 behind.
+    m.stencilRef = 2;
+    m.stencilFunc = THREE.EqualStencilFunc;
+    m.stencilFuncMask = 1;
+  }
+  if (o.thin) {
+    // Blended, but kept among the opaque things so it stays under the car.
+    m.blending = THREE.CustomBlending;
+    m.stencilRef = 2;
+    m.stencilFunc = THREE.NotEqualStencilFunc;
+    m.stencilZPass = THREE.KeepStencilOp;
+  }
   m.envMapIntensity = rough ? 0.45 : 0.12;
   m.reveal = { value: 1e4 };
   const sweep = o.sweep ?? new THREE.Vector2(1, 0);
@@ -114,15 +134,33 @@ export function paint(o: PaintOptions): Paint {
     s.uniforms.uTar = { value: new THREE.Color(TAR) };
     s.uniforms.uReveal = m.reveal;
     s.uniforms.uSweep = { value: sweep };
+    if (o.thin) s.uniforms.uRes = resolution;
     s.vertexShader = s.vertexShader
-      .replace('#include <common>', `#include <common>\nvarying vec2 vGround;${o.tint ? '\nattribute float aTint; varying float vTint;' : ''}`)
+      .replace('#include <common>', `#include <common>\nvarying vec2 vGround;${o.tint ? '\nattribute float aTint; varying float vTint;' : ''}${o.thin ? '\nattribute vec3 aOut; varying float vThin; uniform vec2 uRes;' : ''}`)
+      .replace(
+        '#include <begin_vertex>',
+        o.thin
+          ? `#include <begin_vertex>
+{
+  float half0 = length(aOut); vec3 dir = aOut / max(half0, 1e-6);
+  vec4 a = projectionMatrix * modelViewMatrix * vec4(position, 1.0), b = projectionMatrix * modelViewMatrix * vec4(position + dir * 0.01, 1.0);
+  // Width is what the camera sees across the line, not along it.
+  vec4 c = projectionMatrix * modelViewMatrix * vec4(position + vec3(-dir.z, 0.0, dir.x) * 0.02, 1.0);
+  vec2 across = (b.xy / b.w - a.xy / a.w) * uRes, along = normalize((c.xy / c.w - a.xy / a.w) * uRes + 1e-9);
+  float ppm = abs(across.x * along.y - across.y * along.x) * 0.5 / 0.01;
+  float half1 = max(half0, 0.7 / max(ppm, 0.05));
+  transformed += dir * min(half1 - half0, 1.2);
+  vThin = a.w > 0.05 ? half0 / half1 : 1.0;
+}`
+          : '#include <begin_vertex>',
+      )
       .replace('#include <project_vertex>', `#include <project_vertex>\nvGround = (modelMatrix * vec4(transformed, 1.0)).xz;${o.tint ? '\nvTint = aTint;' : ''}`);
     s.fragmentShader = s.fragmentShader
       .replace(
         '#include <common>',
         `#include <common>
 varying vec2 vGround;
-${o.tint ? 'varying float vTint;' : ''}
+${o.tint ? 'varying float vTint;' : ''}${o.thin ? 'varying float vThin;' : ''}
 uniform sampler2D uGrain; uniform float uWear; uniform vec3 uTar; uniform float uReveal; uniform vec2 uSweep;
 uniform sampler2D uMirror; uniform mat4 uMirrorM; uniform float uMirrorK;
 vec4 gGrain; float gBare; float gBoard; float gGap;
@@ -148,17 +186,17 @@ float col = floor(vGround.x / len + h11(row + 9.0) * 7.0);
 gBoard = h21(vec2(row, col));
 vec2 e = vec2(fract(vGround.x / len + h11(row + 9.0) * 7.0) * len, fract(vGround.y / 0.057) * 0.057);
 vec2 fw = fwidth(vGround) + 1e-5;
-float gy = 1.0 - smoothstep(0.0009, 0.0009 + fw.y * 1.2, min(e.y, 0.057 - e.y));
-float gx = 1.0 - smoothstep(0.0009, 0.0009 + fw.x * 1.2, min(e.x, len - e.x));
-gGap = max(gy * clamp(0.004 / fw.y, 0.0, 1.0), gx * clamp(0.004 / fw.x, 0.0, 1.0));
+float gy = 1.0 - smoothstep(0.0005, 0.0005 + fw.y * 1.2, min(e.y, 0.057 - e.y));
+float gx = 1.0 - smoothstep(0.0004, 0.0004 + fw.x * 1.2, min(e.x, len - e.x));
+gGap = max(gy * clamp(0.0022 / fw.y, 0.0, 1.0), gx * clamp(0.0022 / fw.x, 0.0, 1.0));
 vec2 gp = vec2(vGround.x * 0.9 + gBoard * 31.0, vGround.y * 26.0 + gBoard * 17.0);
 float fig = texture2D(uGrain, gp * vec2(0.45, 0.16)).r * 0.6 + texture2D(uGrain, gp * vec2(1.7, 0.6)).r * 0.4;`
 }
 ${
   boards
-    ? `diffuseColor.rgb *= mix(0.80, 1.14, gBoard) * mix(0.84, 1.10, fig);
+    ? `diffuseColor.rgb *= mix(0.84, 1.12, gBoard) * mix(0.78, 1.14, fig);
 diffuseColor.rgb *= mix(vec3(1.0), vec3(1.05, 0.95, 0.86), h11(gBoard * 91.0));
-diffuseColor.rgb *= 1.0 - 0.55 * gGap;`
+diffuseColor.rgb *= 1.0 - 0.5 * gGap;`
     : o.kind === 'coat'
       ? `diffuseColor.rgb *= mix(0.94, 1.05, gBoard) * mix(0.95, 1.03, fig) * (1.0 - 0.28 * gGap);`
       : o.kind === 'tar'
@@ -171,7 +209,7 @@ gBare = smoothstep(1.02 - uWear * 0.62, 1.1 - uWear * 0.62, film);
 diffuseColor.rgb *= 0.80 + 0.2 * gGrain.g * gGrain.r + 0.12 * blotch;
 diffuseColor.rgb = mix(diffuseColor.rgb, uTar * (0.8 + 0.5 * gGrain.g), gBare * 0.85);`
 }
-${o.tint ? 'diffuseColor.rgb *= vTint;' : ''}`,
+${o.tint ? 'diffuseColor.rgb *= vTint;' : ''}${o.thin ? 'diffuseColor.a = clamp(vThin, 0.0, 1.0);' : ''}`,
       )
       .replace(
         '#include <roughnessmap_fragment>',
@@ -199,18 +237,34 @@ normal = normalize(mat3(viewMatrix) * bumped);`,
 if (uMirrorK > 0.01) {
   vec3 wp = vec3(vGround.x, 0.0, vGround.y);
   vec4 mc = uMirrorM * vec4(wp, 1.0);
-  vec2 mu = mc.xy / mc.w + vec2(gBoard - 0.5, h11(gBoard * 57.0) - 0.5) * vec2(0.004, 0.012);
+  vec2 mu = mc.xy / mc.w + vec2(gBoard - 0.5, h11(gBoard * 57.0) - 0.5) * vec2(0.0012, 0.0022);
+  // Lacquer has a brushed grain: light smears towards the viewer, less where it was buffed.
+  float buff = 0.65 + 0.9 * texture2D(uGrain, vGround * vec2(0.11, 0.19)).g;
   vec3 vd = normalize(cameraPosition - wp);
   float fr = 0.05 + 0.95 * pow(1.0 - clamp(vd.y, 0.0, 1.0), 4.0);
-  vec3 r = textureLod(uMirror, mu, 0.7).rgb * 0.62 + textureLod(uMirror, mu, 3.0).rgb * 0.38;
+  vec2 st = vec2(0.0, 0.0052) * buff;
+  vec3 r = textureLod(uMirror, mu, 0.6).rgb * 0.34 + (textureLod(uMirror, mu + st, 1.2).rgb + textureLod(uMirror, mu - st, 1.2).rgb) * 0.18 + (textureLod(uMirror, mu + st * 3.0, 2.4).rgb + textureLod(uMirror, mu - st * 3.0, 2.4).rgb) * 0.15;
   outgoingLight += r * fr * uMirrorK * (1.0 - 0.5 * gGap);
 }`
         }
 #include <opaque_fragment>`,
       );
   };
-  m.customProgramCacheKey = () => `paint-${o.kind}-${o.tint ? 1 : 0}-${o.sweep ? 1 : 0}`;
+  m.customProgramCacheKey = () => `paint-${o.kind}-${o.tint ? 1 : 0}-${o.sweep ? 1 : 0}-${o.thin ? 1 : 0}`;
   return m;
+}
+
+/** Tells a thin geometry which way is out. `f` maps a ground point to the outward half-width vector. */
+export function outward(g: THREE.BufferGeometry, f: (x: number, z: number, i: number) => [number, number]): THREE.BufferGeometry {
+  const p = g.attributes.position;
+  const a = new Float32Array(p.count * 3);
+  for (let i = 0; i < p.count; i++) {
+    const [x, z] = f(p.getX(i), p.getZ(i), i);
+    a[i * 3] = x;
+    a[i * 3 + 2] = z;
+  }
+  g.setAttribute('aOut', new THREE.BufferAttribute(a, 3));
+  return g;
 }
 
 /** Lays a flat geometry (authored in x, z) on the ground at a layer. */

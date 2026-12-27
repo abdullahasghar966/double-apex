@@ -11,18 +11,21 @@ The two sports want different things. The fastest legal line takes 2.266 s and t
 - **The quarter turn.** Seen from above, the curve lies on the road. Seen from the side, it hangs in the air. The camera turns with the plane of the curve, so on screen the line never moves; the arena swings around it. ([`src/app/camera.ts`](src/app/camera.ts))
 - **The maths is real.** A textbook 51.5° three-pointer, laid flat at 1:10, enters the corner wide, brushes the inside kerb and leaves wide. The corner was solved to fit the shot, not drawn by eye. ([`scripts/fit-corner.ts`](scripts/fit-corner.ts))
 - **Both are slowest at the apex.** The speed traces in the film come straight from the two simulations.
-- **No asset files.** Car, ball, net, hoop, hardwood, crowd and every sound are generated in code. The page loads a script and two typefaces.
+- **Made from scratch.** Car, ball, net, hoop, hardwood, crowd and every sound come from code in this repo. No stock models, photographs, textures or recordings.
 
 ## How it works
 
 | Part | Approach |
 | --- | --- |
-| Car | Quasi-steady-state lap simulation: grip-limited speed from curvature with downforce, then a forward pass for traction and power and a backward pass for braking. [`src/sim/car.ts`](src/sim/car.ts) |
-| Ball | Fixed-step flight with rim, glass, net and floor contacts. A near miss has half its error forgiven. [`src/sim/shot.ts`](src/sim/shot.ts) |
+| Car handling | Quasi-steady-state lap simulation: grip-limited speed from curvature with downforce, then a forward pass for traction and power and a backward pass for braking. [`src/sim/car.ts`](src/sim/car.ts) |
+| Ball flight | Fixed-step flight with rim, glass, net and floor contacts. A near miss has half its error forgiven. [`src/sim/shot.ts`](src/sim/shot.ts) |
 | Target times | Multi-start coordinate search over 11 offsets across the road, under the same track limits as the player. [`scripts/fit-ideal.ts`](scripts/fit-ideal.ts) |
 | Floor | All markings are geometry sharing one shader. Layers are drawn top first behind a stencil, so each pixel is shaded once. [`src/world/paint.ts`](src/world/paint.ts) |
 | Reflections | One mirrored pass at reduced size, softened by mip level. [`src/world/mirror.ts`](src/world/mirror.ts) |
-| Car model | Lofted from cross-sections, livery painted in object space. [`src/world/car.ts`](src/world/car.ts) |
+| Car model | Lofted from cross-sections. Metallic flake, twill carbon, panel gaps and lettering are computed in object space. Occlusion is ray traced offline, per vertex. [`src/world/car.ts`](src/world/car.ts), [`scripts/bake-car-ao.ts`](scripts/bake-car-ao.ts) |
+| Ball | Moulded pebbles and rolled-in channels as real surface slope, not a picture. [`src/world/hoop.ts`](src/world/hoop.ts) |
+| Crowd | Seventy-two people sculpted as distance fields, each with their own build, face, hair, clothes and pose, lit by the arena rig and rendered once to a 280 KB sheet. [`scripts/crowd.ts`](scripts/crowd.ts) |
+| Lens | Linear light, bloom, grading, grain and a post-process edge filter. Fast machines switch to 4x multisampling by themselves. [`src/world/lens.ts`](src/world/lens.ts) |
 
 It renders only when something moves, redraws shadows only when a caster moves, and lowers its resolution if frames run long.
 
@@ -35,6 +38,8 @@ npm install
 npm run dev
 npm test
 ```
+
+To rebuild the baked pieces: `npm run bake` for the car's occlusion, and open `/scripts/crowd.html` while the dev server runs for the crowd.
 
 Three.js, TypeScript and Vite. No UI or animation libraries.
 

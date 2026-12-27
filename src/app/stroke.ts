@@ -1,6 +1,12 @@
 import * as THREE from 'three';
 import type { P } from '../sim/shot.ts';
 
+/** Bright enough to come through the lens at the colour it was picked. */
+const lit = (hex: string) => {
+  const c = new THREE.Color(hex);
+  return new THREE.Color(c.r * 1.75, c.g * 1.42, c.b * 1.2);
+};
+
 /** A flat band that lives in the plane of the curve and always faces the camera. */
 export class Stroke {
   readonly mesh: THREE.Mesh;
@@ -25,7 +31,7 @@ export class Stroke {
     }
     this.geo.setIndex(idx);
     this.geo.setDrawRange(0, 0);
-    this.mesh = new THREE.Mesh(this.geo, new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide, toneMapped: false, fog: false }));
+    this.mesh = new THREE.Mesh(this.geo, new THREE.MeshBasicMaterial({ color: lit(color), side: THREE.DoubleSide, fog: false }));
     this.mesh.frustumCulled = false;
     this.mesh.castShadow = shadow;
     this.mesh.visible = false;

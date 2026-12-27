@@ -20,8 +20,8 @@ export function buildWorld(canvas: HTMLCanvasElement) {
   /** Everything drawn as a line lives in here and turns with the hinge. */
   const plane = new THREE.Group();
   const arena = buildArena();
-  stage.unmirrored.push(court.group, plane, ball.shade);
-  stage.scene.add(arena.group, court.group, car.group, ball.shade, ball.mesh, hoop.group, plane);
+  stage.unmirrored.push(court.group, plane, ball.shade, car.group.userData.shade as THREE.Object3D);
+  stage.scene.add(arena.group, court.kerbs, court.group, car.group, ball.shade, ball.mesh, hoop.group, plane);
 
   let roll = 0;
   let pitch = 0;

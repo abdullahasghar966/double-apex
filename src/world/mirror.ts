@@ -21,7 +21,7 @@ export class Mirror {
   }
 
   resize(w: number, h: number): void {
-    const k = Math.min(1, 560 / Math.max(w, h));
+    const k = Math.min(1, 640 / Math.max(w, h));
     this.rt.setSize(Math.max(64, Math.round(w * k)), Math.max(64, Math.round(h * k)));
   }
 
@@ -56,13 +56,10 @@ export class Mirror {
 
     const was = this.hidden.map((o) => o.visible);
     this.hidden.forEach((o) => (o.visible = false));
-    const tm = renderer.toneMapping;
-    renderer.toneMapping = THREE.NoToneMapping;
     renderer.setRenderTarget(this.rt);
     renderer.clear();
     renderer.render(scene, c);
     renderer.setRenderTarget(null);
-    renderer.toneMapping = tm;
     this.hidden.forEach((o, i) => (o.visible = was[i]));
   }
 }

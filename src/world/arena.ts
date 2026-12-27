@@ -1,7 +1,8 @@
 import * as THREE from 'three';
+import { COLS, People, ROWS } from './people.ts';
 
 /** The building: stands full of people, LED boards, and a ring of floodlights. */
-export type Arena = { group: THREE.Group; rig: THREE.Group; update: (t: number, dt: number) => void; /** The building gets loud. */ cheer: (k: number) => void };
+export type Arena = { group: THREE.Group; people: People; rig: THREE.Group; update: (t: number, dt: number) => void; /** The building gets loud. */ cheer: (k: number) => void };
 
 function ledTexture(): THREE.CanvasTexture {
   const c = document.createElement('canvas');
@@ -10,23 +11,30 @@ function ledTexture(): THREE.CanvasTexture {
   const x = c.getContext('2d')!;
   x.fillStyle = '#05060c';
   x.fillRect(0, 0, 2048, 96);
-  // A thin racing stripe, broken by braking chevrons.
-  x.fillStyle = '#e0190c';
-  x.fillRect(0, 84, 2048, 5);
-  for (const p of [200, 1224]) {
-    for (let k = 0; k < 6; k++) {
-      x.fillStyle = k % 2 ? '#ffffff' : '#ff2a18';
-      x.beginPath();
-      const q = p + k * 30;
-      x.moveTo(q, 24);
-      x.lineTo(q + 14, 24);
-      x.lineTo(q + 30, 48);
-      x.lineTo(q + 14, 72);
-      x.lineTo(q, 72);
-      x.lineTo(q + 16, 48);
-      x.fill();
-    }
+  const g = x.createLinearGradient(0, 0, 2048, 0);
+  g.addColorStop(0, '#070a24');
+  g.addColorStop(0.5, '#101a66');
+  g.addColorStop(1, '#070a24');
+  x.fillStyle = g;
+  x.fillRect(0, 0, 2048, 96);
+  x.fillStyle = '#d3180c';
+  x.fillRect(0, 86, 2048, 6);
+  for (let k = 0; k < 9; k++) {
+    x.fillStyle = `rgba(255,255,255,${0.10 + 0.09 * k})`;
+    const q = 820 + k * 44;
+    x.beginPath();
+    x.moveTo(q, 16);
+    x.lineTo(q + 20, 16);
+    x.lineTo(q + 44, 45);
+    x.lineTo(q + 20, 74);
+    x.lineTo(q, 74);
+    x.lineTo(q + 24, 45);
+    x.fill();
   }
+  // The gaps between LEDs.
+  x.fillStyle = 'rgba(0,0,0,0.42)';
+  for (let y = 0; y < 96; y += 4) x.fillRect(0, y, 2048, 1);
+  for (let y = 0; y < 2048; y += 4) x.fillRect(y, 0, 1, 96);
   const t = new THREE.CanvasTexture(c);
   t.wrapS = THREE.RepeatWrapping;
   t.colorSpace = THREE.SRGBColorSpace;
@@ -72,49 +80,80 @@ export function buildArena(): Arena {
   const loud = { value: 0 };
   group.position.x = -5;
 
-  const crowd = new THREE.ShaderMaterial({
-    side: THREE.DoubleSide,
-    uniforms: { t: time, loud },
-    vertexShader: 'varying vec2 u; varying float d; void main(){ u = uv; vec4 m = modelViewMatrix * vec4(position,1.0); d = -m.z; gl_Position = projectionMatrix * m; }',
-    fragmentShader: `varying vec2 u; varying float d; uniform float t; uniform float loud;
+  const people = new People();
+  const crowdMat = (front: boolean) =>
+    new THREE.ShaderMaterial({
+      // The near side is only ever seen from behind, by a camera that is standing in it.
+      side: front ? THREE.BackSide : THREE.DoubleSide,
+      uniforms: { t: time, loud, map: { value: people.texture }, seated: people.seated },
+      vertexShader: 'varying vec2 u; varying float d; void main(){ u = uv; vec4 m = modelViewMatrix * vec4(position,1.0); d = -m.z; gl_Position = projectionMatrix * m; }',
+      fragmentShader: `varying vec2 u; varying float d; uniform float t; uniform float loud; uniform float seated; uniform sampler2D map;
 float h(vec2 p){ vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
-void main(){
-  vec2 cell = vec2(u.x / 0.56, u.y / 0.92);
-  vec2 id = floor(cell);
+const float SEAT = 0.50; const float PITCH = ${front ? '1.4' : '0.92'}; const float TALL = ${front ? '1.28' : '2.2'}; const float WIDE = 0.64;
+vec4 person(vec2 id, vec2 p, vec2 gx, vec2 gy){
   float a = h(id), b = h(id + 41.0), c = h(id + 87.0);
-  // Aisles every sixteen seats.
-  float aisle = step(mod(id.x, 17.0), 0.5);
-  vec2 f = fract(cell) - vec2(0.5, 0.34);
-  f.x += (b - 0.5) * 0.16; f.y += (c - 0.5) * 0.08 + 0.015 * sin(t * (1.0 + 2.0 * a) + a * 40.0) - loud * 0.2 * abs(sin(t * (5.0 + 2.5 * a) + b * 6.3));
-  // Always a little out of focus: the eye belongs on the floor.
-  float fw = clamp(fwidth(cell.x) * 1.4 + 0.13, 0.13, 0.6);
-  float body = 1.0 - smoothstep(0.30 - fw, 0.30 + fw, length(f * vec2(1.0, 0.85) - vec2(0.0, -0.12)));
-  float head = 1.0 - smoothstep(0.13 - fw * 0.6, 0.13 + fw * 0.6, length((f - vec2(0.0, 0.30)) * vec2(1.0, 0.9)));
-  vec3 shirt = a < 0.30 ? vec3(0.42, 0.05, 0.04) : a < 0.52 ? vec3(0.05, 0.09, 0.36) : a < 0.74 ? vec3(0.30, 0.30, 0.33) : a < 0.88 ? vec3(0.05, 0.05, 0.07) : vec3(0.36, 0.25, 0.09);
-  vec3 skin = mix(vec3(0.10, 0.055, 0.035), vec3(0.42, 0.26, 0.19), c);
-  float seat = step(0.1, b) * (1.0 - aisle);
-  vec3 col = vec3(0.010, 0.011, 0.02) * (0.6 + 0.6 * fract(cell.y));
-  col = mix(col, shirt * (0.55 + 0.45 * b), body * seat);
-  col = mix(col, skin, head * seat);
-  col += aisle * vec3(0.03, 0.028, 0.022) * step(0.8, fract(cell.y));
-  // Light falls off up the bowl.
-  col *= (0.26 + 0.14 * loud) * exp(-u.y * 0.075);
+  if (b < 0.045) return vec4(0.0);
+  p.x += (b - 0.5) * 0.05;
+  p.y -= 0.012 * sin(t * (0.6 + a) + a * 40.0) + loud * 0.17 * abs(sin(t * (5.0 + 2.5 * a) + b * 6.3));
+  vec2 f = vec2(p.x / WIDE + 0.5, p.y / TALL);
+  if (f.x < 0.0 || f.x > 1.0 || f.y < 0.0 || f.y > 1.0) return vec4(0.0);
+  if (c > 0.5) { f.x = 1.0 - f.x; gx.x = -gx.x; gy.x = -gy.x; }
+  vec2 cell = vec2(floor(a * ${COLS}.0), floor(h(id + 143.0) * ${ROWS}.0));
+  vec2 k = vec2(1.0 / (WIDE * ${COLS}.0), 1.0 / (TALL * ${ROWS}.0));
+  // The lens is focused on the floor, so the stands are always a stop or so soft.
+  vec4 s = textureGrad(map, (cell + f) / vec2(${COLS}.0, ${ROWS}.0), gx * k * ${front ? '1.15' : '1.45'}, gy * k * ${front ? '1.15' : '1.45'});
+  s.a *= seated;
+  s.rgb *= 0.72 + 0.5 * h(id + 5.0);
+  return s;
+}
+void main(){
+  vec2 gx = dFdx(u), gy = dFdy(u);
+  float row = floor(u.y / PITCH);
+  vec3 col = vec3(0.006, 0.0065, 0.012) * (0.5 + 0.9 * fract(u.y / PITCH));
+  float A = 0.0;
+  for (int i = ${front ? '0' : '2'}; i >= 0; i--) {
+    float r = row - float(i);
+    if (r < 0.0) continue;
+    float sx = u.x / SEAT + 0.5 * mod(r, 2.0);
+    float id = floor(sx);
+    ${front ? '' : 'if (mod(id, 24.0) < 1.5) continue;'}
+    vec4 s = person(vec2(id, r + ${front ? '300.0' : '0.0'}), vec2((fract(sx) - 0.5) * SEAT, u.y - r * PITCH), gx, gy);
+    float occ = mix(0.34, 1.0, smoothstep(0.05, 0.62, (u.y - r * PITCH) / TALL));
+    col = A < 0.01 ? s.rgb * occ * s.a + col * (1.0 - s.a) : mix(s.rgb * occ * s.a + col * (1.0 - s.a), col, A);
+    A = A + s.a * (1.0 - A);
+  }
+  ${front ? 'if (A < 0.4) discard;' : ''}
+  // Spill from the court fades up the bowl.
+  float lit = ${front ? '0.62' : '0.50 * exp(-u.y * 0.085) + 0.06'};
+  col *= lit * (1.0 + 0.55 * loud);
+  // Clothes on television are never as bright as they are in the shop.
+  col = mix(vec3(dot(col, vec3(0.2126, 0.7152, 0.0722))), col, 0.78);
+  ${front ? '' : `// A padded wall in front of the first row, with a steel rail along it.
+  if (u.y < 1.12) { col = vec3(0.008, 0.010, 0.026) * (0.7 + 0.5 * smoothstep(0.0, 1.0, u.y)); col += vec3(0.10, 0.105, 0.12) * smoothstep(0.035, 0.0, abs(u.y - 1.07)); col += vec3(0.02) * smoothstep(0.012, 0.0, abs(fract(u.x / 2.4) - 0.5) * 2.4); }`}
   // Phones and cameras.
-  float tick = floor(t * (1.7 + 0.0 * loud) + a * 60.0) + floor(t * 9.0 + a * 9.0) * step(0.02, loud);
-  float flash = step(0.9975 - loud * 0.05, h(id + tick * 3.1)) * seat;
-  float phone = step(0.965, h(id + 13.0)) * seat;
-  float spot = 1.0 - smoothstep(0.02, 0.10 + fw * 0.5, length(f - vec2(0.05, 0.08)));
-  col += spot * (phone * vec3(0.16, 0.2, 0.28) + flash * vec3(2.6, 2.7, 3.0));
-  col = mix(col, vec3(0.012, 0.013, 0.024), smoothstep(24.0, 78.0, d) * 0.72);
+  vec2 id = floor(vec2(u.x / SEAT, u.y / PITCH)); float a = h(id + 3.0);
+  vec2 f = fract(vec2(u.x / SEAT, u.y / PITCH)) - vec2(0.5, 0.45);
+  float tick = floor(t * 1.3 + a * 60.0) + floor(t * 9.0 + a * 9.0) * step(0.02, loud);
+  float flash = step(0.9985 - loud * 0.045, h(id + tick * 3.1));
+  float phone = step(0.978, h(id + 13.0));
+  float fw = fwidth(u.x) * 1.5;
+  float spot = 1.0 - smoothstep(0.03, 0.09 + fw, length(f * vec2(1.0, 0.8)));
+  ${front ? '' : 'spot *= step(1.2, u.y);'}
+  col += spot * (phone * vec3(0.20, 0.26, 0.36) + flash * vec3(9.0, 9.4, 10.0));
+  col = mix(col, vec3(0.010, 0.011, 0.020), smoothstep(26.0, 84.0, d) * 0.6);
   gl_FragColor = vec4(col, 1.0);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
 }`,
-  });
+    });
+  const crowd = crowdMat(false);
+  // The front row sits on the floor, right behind the boards.
+  group.add(new THREE.Mesh(band(20.25, 12.5, 0.3, 20.25, 12.5, 1.58), crowdMat(true)));
+  const wallIn = new THREE.MeshBasicMaterial({ color: '#07080f', side: THREE.BackSide });
   const lower = new THREE.Mesh(band(21, 15.2, 1.2, 35, 29, 9.6), crowd);
   const upper = new THREE.Mesh(band(35.5, 29.5, 12.4, 50, 44, 25), crowd);
   const wall = new THREE.MeshBasicMaterial({ color: '#07080f', side: THREE.DoubleSide });
-  group.add(lower, upper, new THREE.Mesh(band(21, 15.2, 0, 21, 15.2, 1.2), wall), new THREE.Mesh(band(35, 29, 9.6, 35.5, 29.5, 12.4), wall));
+  group.add(lower, upper, new THREE.Mesh(band(21, 15.2, 0, 21, 15.2, 1.2), wallIn), new THREE.Mesh(band(35, 29, 9.6, 35.5, 29.5, 12.4), wall));
   const roof = new THREE.Mesh(band(50, 44, 25, 1, 1, 30), wall);
   group.add(roof);
 
@@ -132,21 +171,10 @@ void main(){
   const rib = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide });
   const ribbon = new THREE.Mesh(band(34.6, 28.6, 10.6, 34.6, 28.6, 10.85), rib);
   group.add(ribbon);
-  const board = (x: number, z: number, w: number, ry: number) => {
-    const g = new THREE.PlaneGeometry(w, 0.86);
-    const uv = g.attributes.uv;
-    for (let i = 0; i < uv.count; i++) uv.setX(i, uv.getX(i) * w);
-    const m = new THREE.Mesh(g, led(0.62, 1 / 18.4, 0.02));
-    m.position.set(x, 0.47, z);
-    m.rotation.y = ry;
-    const back = new THREE.Mesh(new THREE.BoxGeometry(w + 0.06, 0.94, 0.12), wall);
-    back.position.set(x - Math.sin(ry) * 0.07, 0.47, z - Math.cos(ry) * 0.07);
-    back.rotation.y = ry;
-    group.add(m, back);
-  };
-  board(1, -11.6, 34, 0);
-  board(19.4, 0, 20, -Math.PI / 2);
-  board(-19.4, 0, 20, Math.PI / 2);
+  const face = led(0.85, 1 / 9.2, 0.012);
+  face.side = THREE.BackSide;
+  group.add(new THREE.Mesh(band(19.4, 11.6, 0.05, 19.4, 11.6, 0.92), face));
+  group.add(new THREE.Mesh(band(19.37, 11.57, 0.92, 19.6, 11.8, 0.985), new THREE.MeshStandardMaterial({ color: '#15161c', roughness: 0.5, metalness: 0.6, side: THREE.BackSide })));
 
   // Floodlight rig. Hidden from cameras that fly above it.
   const rig = new THREE.Group();
@@ -191,6 +219,7 @@ void main(){
   return {
     group,
     rig,
+    people,
     cheer(k) {
       loud.value = Math.max(loud.value, k);
     },

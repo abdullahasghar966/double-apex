@@ -94,7 +94,7 @@ function start(): void {
     tag.textContent = t.text;
     const wide = tag.offsetWidth;
     const x = Math.min(vw - wide - 10, Math.max(10, px + 30));
-    tag.style.transform = `translate(${x.toFixed(1)}px, ${(vw < vh ? py + 24 : py - 58).toFixed(1)}px)`;
+    tag.style.transform = `translate(${x.toFixed(1)}px, ${(vw < vh && theta < 0.7 ? py + 24 : py - 58).toFixed(1)}px)`;
   };
 
   /* Speed traces */
@@ -123,7 +123,11 @@ function start(): void {
   const minCar = Math.min(...run.v);
   const minBall = perfect.vu;
   $('#slow-text').textContent = `The car loses ${Math.round((1 - minCar / vMaxCar) * 100)}% of its speed getting there, the ball ${Math.round((1 - minBall / vMaxBall) * 100)}%. Whatever happens at that one point decides everything after it.`;
+  let traced = '';
   const traces = (t: number, theta: number) => {
+    const key = t > 0 ? `${t.toFixed(4)} ${theta.toFixed(3)} ${vw} ${vh}` : '';
+    if (key === traced) return;
+    traced = key;
     svg.style.opacity = t > 0 ? '1' : '0';
     if (t <= 0) return;
     const tall = vw < vh;
@@ -265,12 +269,16 @@ function start(): void {
   let slowFrames = 0;
   let frames = 0;
   let strikes = 0;
+  let quick = 0;
+  let tried = false;
   let dpr = Math.min(1.75, devicePixelRatio || 1);
   let lastSig = NaN;
   let snapped: string | null = null;
 
+  let held = { on: false };
   const frame = (now: number) => {
     requestAnimationFrame(frame);
+    if (held.on) return;
     const dt = Math.min(intro < 5 ? 0.12 : 0.05, (now - last) / 1000);
     const real = now - last;
     last = now;
@@ -278,7 +286,7 @@ function start(): void {
     if (jumped || still) y = target;
     else y = Math.abs(target - y) < 0.3 ? target : damp(y, target, 8.5, dt);
     if (y !== target) wake(0.4);
-    if (intro < 5 || game.phase !== 'idle') wake(0.4);
+    if (intro < 5 || game.phase !== 'idle' || w.arena.people.seated.value < 1) wake(0.4);
     awake -= dt;
     if (intro < 99) intro += dt;
     if (awake <= 0 || y > wordsTop + 4) {
@@ -353,6 +361,7 @@ function start(): void {
     apply(stage.camera, pose);
     w.arena.rig.visible = pose.pos.y < 15;
     w.arena.update(still ? 0 : now / 1000, dt);
+    w.arena.people.seat(dt);
     const wide = inOut(clamp(R.hero * 1.5));
     stage.focus(lerp(TITLE.x + 1.9, 0.6, wide), lerp(TITLE.z + 0.2, -0.6, wide), wide === 0 ? 2.7 : lerp(2.7, 10.5, wide));
 
@@ -503,12 +512,14 @@ function start(): void {
       stage.inset(cam2, b.left, b.top, b.width, b.height);
       w.plane.visible = true;
     }
+    stage.present();
     jumped = false;
 
     /* Step resolution down if the machine is struggling. */
     if (real < 200 && !document.hidden && intro > 3) {
       frames++;
       if (real > 24) slowFrames++;
+      if (real < 11) quick++;
       if (frames >= 50) {
         strikes = slowFrames > 25 ? strikes + 1 : 0;
         if (strikes >= 2 && dpr > 1) {
@@ -516,7 +527,12 @@ function start(): void {
           dpr = Math.max(1, dpr - 0.25);
           stage.quality(dpr);
         }
-        frames = slowFrames = 0;
+        // Smooth at full tilt: this machine can take the better edges. One try only.
+        if (quick > 44 && !tried) {
+          tried = true;
+          stage.lens.multisample(true);
+        } else if (tried && slowFrames > 12) stage.lens.multisample(false);
+        frames = slowFrames = quick = 0;
       }
     }
   };
@@ -529,7 +545,11 @@ function start(): void {
     last = t;
     frame(t);
   });
-  if (import.meta.env.DEV) import('./app/card.ts').then(({ drawCard }) => Object.assign(window, { __da: { game, stage, w, hero, drawCard } }));
+  if (import.meta.env.DEV)
+    void import('./dev.ts').then((d) => {
+      d.install(w, game);
+      held = d.frozen;
+    });
 }
 
 try {
