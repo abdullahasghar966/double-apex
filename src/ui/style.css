@@ -29,7 +29,7 @@ h1, h2, .lede, .word, .clock, .end, .mark span {
   font-family: 'Anybody Variable', 'Archivo Variable', sans-serif;
   text-wrap: balance;
 }
-button, input { font: inherit; color: inherit; }
+button, input { font-family: inherit; font-size: inherit; line-height: inherit; color: inherit; }
 a { color: inherit; }
 :focus-visible { outline: 3px solid var(--white); outline-offset: 3px; border-radius: 3px; }
 ::selection { background: var(--yellow); color: var(--ink); }
@@ -67,7 +67,7 @@ main, footer { position: relative; z-index: 2; }
 .go {
   position: relative; display: inline-flex; align-items: center; min-height: 54px; padding: 13px 24px 19px;
   background: var(--yellow); color: var(--ink); border: 0; border-radius: 3px; overflow: hidden; cursor: pointer;
-  font: 750 17px/1.2 'Archivo Variable', sans-serif; font-stretch: 112%; text-decoration: none;
+  font-family: 'Archivo Variable', sans-serif; font-size: 17px; line-height: 1.2; font-weight: 750; font-stretch: 112%; text-decoration: none;
   transition: translate 0.25s var(--out);
 }
 .go::after {
@@ -98,7 +98,7 @@ main, footer { position: relative; z-index: 2; }
 
 .tag {
   position: fixed; z-index: 3; left: 0; top: 0; padding: 7px 11px; background: var(--ink); color: var(--white); border-radius: 3px;
-  font: 700 15px/1.1 'Archivo Variable', sans-serif; font-variant-numeric: tabular-nums; white-space: nowrap; pointer-events: none; will-change: transform;
+  font-family: 'Archivo Variable', sans-serif; font-size: 15px; line-height: 1.1; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; pointer-events: none; will-change: transform;
 }
 
 #traces { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
@@ -106,7 +106,7 @@ main, footer { position: relative; z-index: 2; }
 #traces .car { stroke: var(--white); }
 #traces .ball { stroke: #ff7a2e; }
 #traces .drop { stroke: var(--white); stroke-width: 2; stroke-dasharray: 2 7; }
-#traces text { font: 700 16px 'Archivo Variable', sans-serif; font-variant-numeric: tabular-nums; fill: var(--white); }
+#traces text { font-family: 'Archivo Variable', sans-serif; font-size: 16px; font-weight: 700; font-variant-numeric: tabular-nums; fill: var(--white); }
 
 /* Game */
 #pad { position: absolute; cursor: crosshair; touch-action: none; }
