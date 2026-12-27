@@ -152,6 +152,7 @@ export class Game {
 
   go(l: Line): void {
     this.line = l;
+    this.ghost.hide();
     this.drawn.set(l.p);
     this.run = drive(l);
     this.launch = launchThroughApex(l.p[0], peak(l));

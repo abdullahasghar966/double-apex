@@ -13,6 +13,8 @@ export class Mirror {
   private rt: THREE.WebGLRenderTarget;
   private cam = new THREE.PerspectiveCamera();
   private hidden: THREE.Object3D[];
+  /** Left out of the reflection when the camera is too far away to make it out. */
+  far: THREE.Object3D[] = [];
 
   constructor(hidden: THREE.Object3D[]) {
     this.hidden = hidden;
@@ -56,10 +58,13 @@ export class Mirror {
 
     const was = this.hidden.map((o) => o.visible);
     this.hidden.forEach((o) => (o.visible = false));
+    const small = this.far.map((o) => o.visible && o.position.distanceTo(p) > 9);
+    this.far.forEach((o, i) => small[i] && (o.visible = false));
     renderer.setRenderTarget(this.rt);
     renderer.clear();
     renderer.render(scene, c);
     renderer.setRenderTarget(null);
     this.hidden.forEach((o, i) => (o.visible = was[i]));
+    this.far.forEach((o, i) => small[i] && (o.visible = true));
   }
 }

@@ -243,7 +243,7 @@ if (uMirrorK > 0.01) {
   vec3 vd = normalize(cameraPosition - wp);
   float fr = 0.05 + 0.95 * pow(1.0 - clamp(vd.y, 0.0, 1.0), 4.0);
   vec2 st = vec2(0.0, 0.0052) * buff;
-  vec3 r = textureLod(uMirror, mu, 0.6).rgb * 0.34 + (textureLod(uMirror, mu + st, 1.2).rgb + textureLod(uMirror, mu - st, 1.2).rgb) * 0.18 + (textureLod(uMirror, mu + st * 3.0, 2.4).rgb + textureLod(uMirror, mu - st * 3.0, 2.4).rgb) * 0.15;
+  vec3 r = textureLod(uMirror, mu, 0.9).rgb * 0.42 + (textureLod(uMirror, mu + st * 1.8, 2.0).rgb + textureLod(uMirror, mu - st * 1.8, 2.0).rgb) * 0.29;
   outgoingLight += r * fr * uMirrorK * (1.0 - 0.5 * gGap);
 }`
         }

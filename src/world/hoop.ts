@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { BALL_R, BOARD_HIGH, BOARD_LOW, BOARD_U, RIM, RIM_R, WIRE_R } from '../sim/shot.ts';
 import { grainTexture } from './paint.ts';
@@ -6,6 +7,32 @@ import { INK, STAIN, WHITE } from './palette.ts';
 
 type V2 = [number, number];
 export type Ball = { mesh: THREE.Mesh; shade: THREE.Mesh; /** Contact shade tightens as the ball nears the floor. */ ground: () => void; spinTo: (a: number) => void };
+
+/** Bakes every still mesh under `root` into one per material. Meshes named "live" are left alone. */
+function fuse(root: THREE.Object3D): void {
+  root.updateMatrixWorld(true);
+  const inverse = root.matrixWorld.clone().invert();
+  const sets = new Map<string, THREE.Mesh[]>();
+  root.traverse((o) => {
+    if (!(o instanceof THREE.Mesh) || o instanceof THREE.InstancedMesh || o.name === 'live' || (o.material as THREE.MeshBasicMaterial).map) return;
+    for (let p = o.parent; p && p !== root; p = p.parent) if (p.name === 'live') return;
+    const k = `${o.material.uuid} ${o.castShadow}`;
+    sets.set(k, [...(sets.get(k) ?? []), o]);
+  });
+  for (const set of sets.values()) {
+    if (set.length < 2) continue;
+    const parts = set.map((o) => {
+      const g = (o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone()) as THREE.BufferGeometry;
+      for (const a of Object.keys(g.attributes)) if (a !== 'position' && a !== 'normal') g.deleteAttribute(a);
+      return g.applyMatrix4(inverse.clone().multiply(o.matrixWorld));
+    });
+    const one = new THREE.Mesh(mergeGeometries(parts)!, set[0].material);
+    one.castShadow = set[0].castShadow;
+    one.receiveShadow = true;
+    set.forEach((o) => o.removeFromParent());
+    root.add(one);
+  }
+}
 
 /** Moulded pebbles: round bumps in loose rows. RG = slope, B = height. */
 function pebbles(size = 512, cells = 40): THREE.DataTexture {
@@ -230,6 +257,7 @@ export function buildHoop(): Hoop {
 
   // Rim: bright hoop, breakaway housing, net hooks.
   const rim = new THREE.Group();
+  rim.name = 'live';
   rim.position.set(BOARD_U, RIM.v, 0);
   group.add(rim);
   const orange = new THREE.MeshPhysicalMaterial({ color: '#d2360c', roughness: 0.34, metalness: 0.25, clearcoat: 0.7, clearcoatRoughness: 0.2 });
@@ -324,45 +352,45 @@ export function buildHoop(): Hoop {
     g.rotateZ(Math.PI / 2);
     add(g, m, -0.005, 0.21, (i - 2) * 0.27, top);
   }
+  // Every reading from 0 to 24 is drawn once, on one sheet. Changing digit only moves the
+  // window: uploading a fresh picture mid-scroll made the graphics chip stop and wait.
   const cv = document.createElement('canvas');
-  cv.width = 256;
-  cv.height = 160;
+  cv.width = 1280;
+  cv.height = 800;
   const cx = cv.getContext('2d')!;
-  const tex = new THREE.CanvasTexture(cv);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  const face = new THREE.Mesh(new THREE.PlaneGeometry(0.56, 0.35), new THREE.MeshBasicMaterial({ map: tex, color: new THREE.Color(2.4, 2.4, 2.4) }));
-  face.rotation.y = -Math.PI / 2;
-  face.position.set(-0.0125, 0.62, 0);
-  top.add(face);
-  let shown = '';
   // Seven bars per digit, each a row of LEDs.
   const BARS: Record<string, string> = { 0: 'abcdef', 1: 'bc', 2: 'abged', 3: 'abgcd', 4: 'fgbc', 5: 'afgcd', 6: 'afgedc', 7: 'abc', 8: 'abcdefg', 9: 'abfgcd' };
   const SEG: Record<string, [number, number, number, number]> = { a: [0, 0, 1, 0], b: [1, 0, 1, 1], c: [1, 1, 1, 2], d: [0, 2, 1, 2], e: [0, 1, 0, 2], f: [0, 0, 0, 1], g: [0, 1, 1, 1] };
-  const clock = (s: string) => {
-    if (s === shown) return;
-    shown = s;
-    cx.fillStyle = '#050508';
-    cx.fillRect(0, 0, 256, 160);
-    const digits = [...s].filter((c) => BARS[c]);
+  cx.fillStyle = '#050508';
+  cx.fillRect(0, 0, 1280, 800);
+  for (let n = 0; n < 25; n++) {
+    const digits = [...String(n)];
     const w = 66;
     const h = 52;
-    const gapX = 34;
-    const x0 = 128 - (digits.length * w + (digits.length - 1) * gapX) / 2;
+    const between = 34;
+    const x0 = (n % 5) * 256 + 128 - (digits.length * w + (digits.length - 1) * between) / 2;
+    const y0 = Math.floor(n / 5) * 160 + 28;
     digits.forEach((d, i) => {
       for (const [k, [ax, ay, bx, by]] of Object.entries(SEG)) {
-        const on = BARS[d].includes(k);
-        const n = 6;
-        for (let q = 0; q <= n; q++) {
-          const px = x0 + i * (w + gapX) + (ax + ((bx - ax) * q) / n) * w;
-          const py = 28 + (ay + ((by - ay) * q) / n) * h;
-          cx.fillStyle = on ? '#ff3a1c' : '#1d0c0a';
+        cx.fillStyle = BARS[d].includes(k) ? '#ff3a1c' : '#1d0c0a';
+        for (let q = 0; q <= 6; q++) {
           cx.beginPath();
-          cx.arc(px, py, 4.6, 0, 7);
+          cx.arc(x0 + i * (w + between) + (ax + ((bx - ax) * q) / 6) * w, y0 + (ay + ((by - ay) * q) / 6) * h, 4.6, 0, 7);
           cx.fill();
         }
       }
     });
-    tex.needsUpdate = true;
+  }
+  const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.repeat.set(0.2, 0.2);
+  const face = new THREE.Mesh(new THREE.PlaneGeometry(0.56, 0.35), new THREE.MeshBasicMaterial({ map: tex, color: new THREE.Color(2.4, 2.4, 2.4) }));
+  face.rotation.y = -Math.PI / 2;
+  face.position.set(-0.0125, 0.62, 0);
+  top.add(face);
+  const clock = (s: string) => {
+    const n = Math.min(24, Math.max(0, Number(s) || 0));
+    tex.offset.set((n % 5) * 0.2, 0.8 - Math.floor(n / 5) * 0.2);
   };
   clock('24');
 
@@ -416,6 +444,10 @@ export function buildHoop(): Hoop {
     cord.instanceMatrix.needsUpdate = true;
   };
   draw();
+
+  // The rim shakes on its own; everything else never moves again.
+  fuse(rim);
+  fuse(group);
 
   let awake = 0;
   let shake = 0;

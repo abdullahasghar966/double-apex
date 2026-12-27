@@ -28,10 +28,10 @@ A car circles a ring with a ball bouncing in the middle. The line behind the car
 | Reflections | One mirrored pass at reduced size, softened by mip level. [`src/world/mirror.ts`](src/world/mirror.ts) |
 | Car model | Lofted from cross-sections. Metallic flake, twill carbon, panel gaps and lettering are computed in object space. Occlusion is ray traced offline, per vertex. [`src/world/car.ts`](src/world/car.ts), [`scripts/bake-car-ao.ts`](scripts/bake-car-ao.ts) |
 | Ball | Moulded pebbles and rolled-in channels as real surface slope, not a picture. [`src/world/hoop.ts`](src/world/hoop.ts) |
-| Crowd | Seventy-two people sculpted as distance fields, each with their own build, face, hair, clothes and pose, lit by the arena rig and rendered once to a 280 KB sheet. [`scripts/crowd.ts`](scripts/crowd.ts) |
-| Lens | Linear light, bloom, grading, grain and a post-process edge filter. Fast machines switch to 4x multisampling by themselves. [`src/world/lens.ts`](src/world/lens.ts) |
+| Crowd | Seventy-two people sculpted as distance fields, each with their own build, face, hair, clothes and pose, lit by the arena rig and rendered once to a 280 KB sheet. Thirteen thousand of them sit in the stands as upright cards that turn to the camera, in one draw. [`scripts/crowd.ts`](scripts/crowd.ts), [`src/world/people.ts`](src/world/people.ts) |
+| Lens | Linear light, bloom, grading, grain and a post-process edge filter. Fast machines get 4x multisampling. [`src/world/lens.ts`](src/world/lens.ts) |
 
-It renders only when something moves, redraws shadows only when a caster moves, and lowers its resolution if frames run long.
+It renders only when something moves. Reflections and shadows take alternate frames, so no single frame carries both. Every camera setup is visited once behind the loading page, so nothing is prepared mid-scroll. A governor holds the frame rate and lets resolution give way instead, by drawing into a smaller corner of the same buffers, which costs nothing to change.
 
 **Accessibility.** The game can be played from the keyboard with sliders. With reduced motion on, camera moves become cuts. Sound is off until you turn it on.
 

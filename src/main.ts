@@ -99,8 +99,9 @@ async function run(report: (k: number) => void): Promise<App> {
     tag.hidden = !t;
     if (!t) return;
     const [px, py] = project(t.p, theta);
-    tag.textContent = t.text;
-    const wide = tag.offsetWidth;
+    if (tag.textContent !== t.text) tag.textContent = t.text;
+    // Close enough without asking the browser to lay the page out again.
+    const wide = t.text.length * 8.6 + 22;
     const x = Math.min(vw - wide - 10, Math.max(10, px + 30));
     tag.style.transform = `translate(${x.toFixed(1)}px, ${(vw < vh && theta < 0.7 ? py + 24 : py - 58).toFixed(1)}px)`;
   };
@@ -274,12 +275,11 @@ async function run(report: (k: number) => void): Promise<App> {
   };
 
   let last = performance.now();
-  let slowFrames = 0;
   let frames = 0;
-  let strikes = 0;
-  let quick = 0;
-  let tried = false;
-  let dpr = Math.min(1.75, devicePixelRatio || 1);
+  let scale = 1;
+  let ceiling = 1;
+  let pace = 14;
+  let calm = 0;
   let lastSig = NaN;
   let snapped: string | null = null;
 
@@ -323,8 +323,11 @@ async function run(report: (k: number) => void): Promise<App> {
       const o = i ? span(A[names[i]], 0.6, 0.95) * (1 - span(next, 0.02, 0.3)) : 0;
       set.forEach((c, k) => {
         const q = i ? o : k ? span(R.hero, 0.4, 0.58) * (1 - span(next, 0.05, 0.35)) : 1 - span(R.hero, 0.06, 0.26);
-        c.style.opacity = q.toFixed(3);
-        c.style.visibility = q < 0.01 ? 'hidden' : 'visible';
+        const v = q < 0.01 ? '0' : q > 0.99 ? '1' : q.toFixed(2);
+        if (c.dataset.o === v) return;
+        c.dataset.o = v;
+        c.style.opacity = v;
+        c.style.visibility = v === '0' ? 'hidden' : 'visible';
       });
     });
 
@@ -373,7 +376,6 @@ async function run(report: (k: number) => void): Promise<App> {
     apply(stage.camera, pose);
     w.arena.rig.visible = pose.pos.y < 15;
     w.arena.update(still ? 0 : now / 1000, dt);
-    w.arena.people.seat(dt);
     const wide = inOut(clamp(R.hero * 1.5));
     stage.focus(lerp(TITLE.x + 1.9, 0.6, wide), lerp(TITLE.z + 0.2, -0.6, wide), wide === 0 ? 2.7 : lerp(2.7, 10.5, wide));
 
@@ -482,9 +484,8 @@ async function run(report: (k: number) => void): Promise<App> {
 
     /* Pad and hint follow the road on screen. */
     if (A.game > 0.5) {
-      const box = beats[1].getBoundingClientRect();
-      const pinTop = box.top;
-      const off = Math.min(0, box.bottom - vh) + Math.max(0, pinTop);
+      const pinTop = tops[1] - target;
+      const off = Math.min(0, pinTop + runs[1]) + Math.max(0, pinTop);
       if (game.active && theta === 0) {
         const [x0, y0] = project({ u: -4.75, v: 6.15 }, 0);
         const [x1, y1] = project({ u: 4.75, v: 1.35 }, 0);
@@ -501,7 +502,7 @@ async function run(report: (k: number) => void): Promise<App> {
     const m = w.ball.mesh.position;
     const c = w.car.group.position;
     const sig = m.x + m.y * 3.1 + m.z * 7.7 + c.x * 13.3 + c.z * 17.9 + theta * 31 + (game.phase === 'drawing' ? now : 0) + (hoop.moving ? now : 0) + hero.shown + (R.hero <= 0 ? pointer.x : 0);
-    if (sig !== lastSig || frames < 3) stage.disturb();
+    if (sig !== lastSig || frames++ < 3) stage.disturb();
     lastSig = sig;
     stage.render();
 
@@ -528,25 +529,21 @@ async function run(report: (k: number) => void): Promise<App> {
     stage.present();
     jumped = false;
 
-    /* Step resolution down if the machine is struggling. */
-    if (real < 200 && !document.hidden && intro > 3) {
-      frames++;
-      if (real > 24) slowFrames++;
-      if (real < 11) quick++;
-      if (frames >= 50) {
-        strikes = slowFrames > 25 ? strikes + 1 : 0;
-        if (strikes >= 2 && dpr > 1) {
-          strikes = 0;
-          dpr = Math.max(1, dpr - 0.25);
-          stage.quality(dpr);
-        }
-        // Smooth at full tilt: this machine can take the better edges. One try only.
-        if (quick > 44 && !tried) {
-          tried = true;
-          stage.lens.multisample(true);
-        } else if (tried && slowFrames > 12) stage.lens.multisample(false);
-        frames = slowFrames = quick = 0;
-      }
+    /* Governor: hold the frame rate, and let sharpness give way instead. */
+    if (!document.hidden && open) {
+      // One late frame is a hiccup, not a trend: cap what any single frame can say.
+      pace += (Math.min(real, 26) - pace) * 0.08;
+      calm++;
+      if (pace > 19.2 && calm > 20) {
+        ceiling = calm < 240 ? Math.max(0.6, scale - 0.03) : 1;
+        scale = Math.max(0.6, scale * Math.max(0.86, 16.6 / pace));
+        stage.quality(scale);
+        calm = 0;
+      } else if (pace < 17.4 && calm > 70 && scale < ceiling) {
+        scale = Math.min(ceiling, scale + 0.06);
+        stage.quality(scale);
+        calm = 0;
+      } else if (calm > 900) ceiling = 1;
     }
   };
 
@@ -560,6 +557,72 @@ async function run(report: (k: number) => void): Promise<App> {
   await stage.renderer.compileAsync(stage.scene, stage.camera);
   stage.renderer.setRenderTarget(null);
   report(0.95);
+  await breathe();
+  // Visit every setup once behind the loading page, with everything switched on. The first
+  // time a graphics chip sees a scene it stops to prepare, and that must not happen mid-scroll.
+  const gl = stage.renderer.getContext();
+  const px = new Uint8Array(4);
+  const settle = () => gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+  const aspect0 = stage.camera.aspect;
+  hero.set(heroLine.p);
+  const hidden = w.plane.children.filter((o) => !o.visible);
+  hidden.forEach((o) => (o.visible = true));
+  w.placeCar(filmLine, film.start, 20, 0, 0);
+  w.court.coats.forEach((c) => (c.m.reveal.value = 1e4));
+  w.title.reveal.value = 1e4;
+  hoop.lights(5);
+  for (const [pose, theta] of [
+    [heroPose(aspect0), 0],
+    [heroPose(aspect0, 1), 0],
+    [cranePose(aspect0, 0), 0],
+    [planePose(0, GAME, aspect0), 0],
+    [planePose(0.8, FILM, aspect0), 0.8],
+    [planePose(Math.PI / 2, FILM, aspect0), Math.PI / 2],
+  ] as [Pose, number][]) {
+    w.hinge(theta);
+    apply(stage.camera, pose);
+    stage.focus(0.6, -0.6, 10.5);
+    for (let i = 0; i < 2; i++) {
+      stage.disturb();
+      stage.render();
+      cam2.position.set(2.35, 3.72, 1.15);
+      cam2.lookAt(3.68, 3.02, 0);
+      stage.inset(cam2, 0, 0, 320, 180);
+      stage.present();
+    }
+    settle();
+    await breathe();
+  }
+  hidden.forEach((o) => (o.visible = false));
+  hoop.lights(0);
+  hero.show(0);
+  w.hinge(0);
+
+  // Then time it, and open at a size this machine can hold.
+  const bench = (n: number) => {
+    const t0 = performance.now();
+    for (let i = 0; i < n; i++) {
+      stage.disturb();
+      stage.render();
+      stage.present();
+    }
+    settle();
+    return (performance.now() - t0) / n;
+  };
+  apply(stage.camera, cranePose(aspect0, 0.5));
+  // A graphics chip takes a moment to wake up: keep going until it stops getting faster.
+  let ms = bench(2);
+  for (let i = 0, t0 = performance.now(); i < 9 && performance.now() - t0 < 420; i++) {
+    const n = bench(2);
+    const done = i > 2 && n > ms * 0.94;
+    ms = Math.min(ms, n);
+    if (done) break;
+    if (i % 3 === 2) await breathe();
+  }
+  if (ms < 3.2) stage.lens.multisample(true);
+  else scale = Math.min(1, Math.max(0.6, Math.sqrt(14 / ms)));
+  stage.quality(scale);
+  if (import.meta.env.DEV) console.log('bench', ms.toFixed(1), 'ms, scale', scale.toFixed(2));
   await breathe();
   wake(1);
   requestAnimationFrame(frame);

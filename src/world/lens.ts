@@ -6,6 +6,11 @@ import * as THREE from 'three';
  */
 export class Lens {
   readonly rt: THREE.WebGLRenderTarget;
+  /**
+   * Share of the full resolution in use. The buffers never change size, only the
+   * corner of them that is drawn into, so this can move every frame for free.
+   */
+  scale = 1;
   private levels: THREE.WebGLRenderTarget[] = [];
   private quad: THREE.Mesh;
   private scene = new THREE.Scene();
@@ -18,15 +23,15 @@ export class Lens {
   private ldr = new THREE.WebGLRenderTarget(4, 4, { depthBuffer: false });
 
   constructor() {
-    this.rt = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 0, stencilBuffer: true });
-    for (let i = 0; i < 5; i++) this.levels.push(new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, depthBuffer: false }));
+    this.rt = new THREE.WebGLRenderTarget(4, 4, { type: THREE.UnsignedInt101111Type, format: THREE.RGBFormat, samples: 0, stencilBuffer: true });
+    for (let i = 0; i < 4; i++) this.levels.push(new THREE.WebGLRenderTarget(4, 4, { type: THREE.UnsignedInt101111Type, format: THREE.RGBFormat, depthBuffer: false }));
     const vs = 'varying vec2 v; void main(){ v = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }';
     const base = { vertexShader: vs, depthTest: false, depthWrite: false, toneMapped: false };
     this.downM = new THREE.ShaderMaterial({
       ...base,
-      uniforms: { t: { value: null }, px: { value: new THREE.Vector2() }, first: { value: 0 } },
-      fragmentShader: `varying vec2 v; uniform sampler2D t; uniform vec2 px; uniform float first;
-vec3 s(vec2 o){ vec3 c = clamp(texture2D(t, v + o * px).rgb, vec3(0.0), vec3(24.0)); if (!(c.r + c.g + c.b < 80.0)) c = vec3(0.0); if (first > 0.5) { float l = max(c.r, max(c.g, c.b)); c *= smoothstep(0.75, 2.2, l) / (1.0 + l * 0.05); } return c; }
+      uniforms: { t: { value: null }, px: { value: new THREE.Vector2() }, first: { value: 0 }, k: { value: new THREE.Vector2(1, 1) } },
+      fragmentShader: `varying vec2 v; uniform sampler2D t; uniform vec2 px, k; uniform float first;
+vec3 s(vec2 o){ vec3 c = clamp(texture2D(t, min(v * k + o * px, k - px)).rgb, vec3(0.0), vec3(24.0)); if (!(c.r + c.g + c.b < 80.0)) c = vec3(0.0); if (first > 0.5) { float l = max(c.r, max(c.g, c.b)); c *= smoothstep(0.75, 2.2, l) / (1.0 + l * 0.05); } return c; }
 void main(){ gl_FragColor = vec4((s(vec2(0.0)) * 4.0 + s(vec2(-1.0, -1.0)) + s(vec2(1.0, -1.0)) + s(vec2(-1.0, 1.0)) + s(vec2(1.0, 1.0))) / 8.0, 1.0); }`,
     });
     this.upM = new THREE.ShaderMaterial({
@@ -40,14 +45,15 @@ void main(){ vec3 c = vec3(0.0); for (int i = 0; i < 8; i++) { float a = float(i
     this.out = new THREE.ShaderMaterial({
       ...base,
       toneMapped: false,
-      uniforms: { t: { value: null }, b: { value: null }, toneMappingExposure: { value: 1.02 }, box: { value: new THREE.Vector4(0, 0, 0, 0) } },
-      fragmentShader: `varying vec2 v; uniform sampler2D t, b; uniform vec4 box;
+      uniforms: { t: { value: null }, b: { value: null }, k: { value: new THREE.Vector2(1, 1) }, toneMappingExposure: { value: 1.02 }, box: { value: new THREE.Vector4(0, 0, 0, 0) } },
+      fragmentShader: `varying vec2 v; uniform sampler2D t, b; uniform vec4 box; uniform vec2 k;
 #include <tonemapping_pars_fragment>
 void main(){
   vec2 d = v - 0.5;
   bool inset = v.x > box.x && v.x < box.z && v.y > box.y && v.y < box.w;
   vec2 ca = inset ? vec2(0.0) : d * dot(d, d) * 0.0016;
-  vec3 c = vec3(texture2D(t, v + ca).r, texture2D(t, v).g, texture2D(t, v - ca).b);
+  vec2 lim = k - 0.0008;
+  vec3 c = vec3(texture2D(t, min((v + ca) * k, lim)).r, texture2D(t, min(v * k, lim)).g, texture2D(t, min((v - ca) * k, lim)).b);
   c += texture2D(b, v).rgb * (inset ? 0.0 : 0.075);
   if (!inset) c *= 1.0 - 0.42 * smoothstep(0.28, 0.95, length(d * vec2(1.0, 0.86)) * 1.25);
   // Cool the shadows, keep the mids honest.
@@ -63,10 +69,12 @@ void main(){
     // then the grain, so the grain itself stays crisp.
     this.aaM = new THREE.ShaderMaterial({
       ...base,
-      uniforms: { t: { value: null }, px: { value: new THREE.Vector2() }, seed: { value: 0 }, on: { value: 1 } },
-      fragmentShader: `varying vec2 v; uniform sampler2D t; uniform vec2 px; uniform float seed, on;
+      vertexShader: vs.replaceAll('varying vec2 v;', 'varying vec2 v0;').replace('v = uv', 'v0 = uv'),
+      uniforms: { t: { value: null }, px: { value: new THREE.Vector2() }, seed: { value: 0 }, on: { value: 1 }, k: { value: new THREE.Vector2(1, 1) } },
+      fragmentShader: `varying vec2 v0; uniform sampler2D t; uniform vec2 px, k; uniform float seed, on;
 float h(vec2 p){ vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 void main(){
+  vec2 v = min(v0 * k, k - px * 0.5);
   vec4 m = texture2D(t, v); vec3 c = m.rgb;
   if (on > 0.5) {
     float n = texture2D(t, v + vec2(0.0, px.y)).a, s = texture2D(t, v - vec2(0.0, px.y)).a, e = texture2D(t, v + vec2(px.x, 0.0)).a, w = texture2D(t, v - vec2(px.x, 0.0)).a;
@@ -111,7 +119,7 @@ void main(){
   resize(w: number, h: number): void {
     this.rt.setSize(w, h);
     this.ldr.setSize(w, h);
-    this.levels.forEach((l, i) => l.setSize(Math.max(2, w >> (i + 1)), Math.max(2, h >> (i + 1))));
+    this.levels.forEach((l, i) => l.setSize(Math.max(2, w >> (i + 2)), Math.max(2, h >> (i + 2))));
   }
 
   /** Hardware edge smoothing: lovely, and far too dear for integrated graphics. */
@@ -128,14 +136,32 @@ void main(){
     r.render(this.scene, this.cam);
   }
 
+  /** The part of the target in use, in pixels. */
+  get size(): [number, number] {
+    return [Math.round(this.rt.width * this.scale), Math.round(this.rt.height * this.scale)];
+  }
+
+  /** Points the target at its live corner. Call before drawing the scene. */
+  aim(): void {
+    const [w, h] = this.size;
+    this.rt.viewport.set(0, 0, w, h);
+    this.rt.scissor.set(0, 0, w, h);
+    this.rt.scissorTest = this.scale < 1;
+  }
+
   /** `box` is the inset picture, in 0–1 from the bottom left, which skips the lens effects. */
   present(r: THREE.WebGLRenderer, box: [number, number, number, number], seed: number): void {
     const auto = r.autoClear;
     r.autoClear = false;
+    const [w, h] = this.size;
+    const k = new THREE.Vector2(w / this.rt.width, h / this.rt.height);
+    const one = new THREE.Vector2(1, 1);
     let src = this.rt;
     this.levels.forEach((l, i) => {
       this.downM.uniforms.t.value = src.texture;
-      this.downM.uniforms.px.value.set(1 / src.width, 1 / src.height);
+      // The first step drops to a quarter size, so its taps sit two pixels apart.
+      this.downM.uniforms.px.value.set((i ? 1 : 2) / src.width, (i ? 1 : 2) / src.height);
+      this.downM.uniforms.k.value.copy(i ? one : k);
       this.downM.uniforms.first.value = i ? 0 : 1;
       this.pass(r, this.downM, l);
       src = l;
@@ -149,7 +175,10 @@ void main(){
     this.out.uniforms.t.value = this.rt.texture;
     this.out.uniforms.b.value = this.levels[0].texture;
     this.out.uniforms.box.value.set(...box);
+    this.out.uniforms.k.value.copy(k);
+    this.ldr.viewport.set(0, 0, w, h);
     this.pass(r, this.out, this.ldr);
+    this.aaM.uniforms.k.value.copy(k);
     this.aaM.uniforms.t.value = this.ldr.texture;
     this.aaM.uniforms.px.value.set(1 / this.ldr.width, 1 / this.ldr.height);
     this.aaM.uniforms.seed.value = seed;

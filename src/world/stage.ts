@@ -11,7 +11,10 @@ export type Stage = {
   /** Points the shadow map at what matters. */
   focus: (x: number, z: number, half: number) => void;
   resize: () => void;
-  quality: (dpr: number) => void;
+  /** Fraction of full resolution to draw at, 0.5–1. */
+  quality: (scale: number) => void;
+  /** Objects too small to reflect from a distance. */
+  small: THREE.Object3D[];
   lens: Lens;
   /** Objects the floor should not see. */
   unmirrored: THREE.Object3D[];
@@ -74,10 +77,10 @@ export function buildStage(canvas: HTMLCanvasElement): Stage {
   scene.environmentIntensity = 0.9;
   const camera = new THREE.PerspectiveCamera(30, 1, 0.05, 200);
 
-  // Two banks of floodlights, so everything throws the crossed shadows of a night game.
+  // Two banks of floodlights. Only the brighter one throws a shadow: the second cost a whole pass and barely showed.
   const bank = (color: string, k: number, dir: THREE.Vector3, size: number, radius: number) => {
     const l = new THREE.DirectionalLight(color, k);
-    l.castShadow = true;
+    l.castShadow = size > 0;
     l.shadow.mapSize.set(size, size);
     l.shadow.bias = -0.0004;
     l.shadow.normalBias = 0.005;
@@ -85,7 +88,7 @@ export function buildStage(canvas: HTMLCanvasElement): Stage {
     scene.add(l, l.target);
     return { l, dir: dir.normalize(), size };
   };
-  const banks = [bank('#fff4e2', 2.35, new THREE.Vector3(-0.5, 1, -0.42), 2048, 3), bank('#cfdcff', 1.15, new THREE.Vector3(0.75, 1, -0.2), 1024, 4)];
+  const banks = [bank('#fff4e2', 2.35, new THREE.Vector3(-0.5, 1, -0.42), 2048, 3), bank('#cfdcff', 1.15, new THREE.Vector3(0.75, 1, -0.2), 0, 0)];
   scene.add(new THREE.HemisphereLight('#aab6e8', '#6b4526', 0.3));
   const kick = new THREE.DirectionalLight('#ffe9d2', 0.5);
   kick.position.set(0.1, 0.55, 1);
@@ -96,9 +99,12 @@ export function buildStage(canvas: HTMLCanvasElement): Stage {
   const lens = new Lens();
   let box: [number, number, number, number] = [0, 0, 0, 0];
   let shot = 0;
+  let turn = 0;
+  let lastK = -1;
+  let stale = true;
   Object.assign(mirrorUniforms, mirror.uniforms);
 
-  let dpr = Math.min(2, window.devicePixelRatio || 1);
+  const dpr = Math.min(1.5, window.devicePixelRatio || 1);
   const resize = () => {
     const w = canvas.clientWidth || window.innerWidth;
     const h = canvas.clientHeight || window.innerHeight;
@@ -106,7 +112,6 @@ export function buildStage(canvas: HTMLCanvasElement): Stage {
     renderer.setSize(w, h, false);
     mirror.resize(w, h);
     lens.resize(Math.round(w * dpr), Math.round(h * dpr));
-    resolution.value.set(w * dpr, h * dpr);
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
   };
@@ -120,21 +125,21 @@ export function buildStage(canvas: HTMLCanvasElement): Stage {
     camera,
     resize,
     unmirrored,
+    small: mirror.far,
     lens,
     quality(v) {
-      dpr = v;
-      resize();
+      lens.scale = Math.min(1, Math.max(0.5, v));
     },
     focus(x, z, half) {
       const key = half.toFixed(2);
       for (const b of banks) {
         // Snap to shadow texels so edges don't crawl as the focus moves.
-        const t = (half * 2) / b.size;
+        const t = (half * 2) / (b.size || 2048);
         const X = Math.round(x / t) * t;
         const Z = Math.round(z / t) * t;
         b.l.target.position.set(X, 0, Z);
         b.l.position.set(X, 0, Z).addScaledVector(b.dir, 30);
-        if (key !== last) {
+        if (key !== last && b.size) {
           const c = b.l.shadow.camera;
           c.left = c.bottom = -half;
           c.right = c.top = half;
@@ -143,7 +148,7 @@ export function buildStage(canvas: HTMLCanvasElement): Stage {
           c.updateProjectionMatrix();
         }
       }
-      if (key !== last || x !== lx || z !== lz) renderer.shadowMap.needsUpdate = true;
+      if (key !== last || x !== lx || z !== lz) stale = true;
       last = key;
       lx = x;
       lz = z;
@@ -156,28 +161,39 @@ export function buildStage(canvas: HTMLCanvasElement): Stage {
       cam.updateProjectionMatrix();
       const W = canvas.clientWidth;
       const rt = lens.rt;
-      const v = [x, H - y - h, w, h].map((n) => Math.round(n * dpr)) as [number, number, number, number];
+      const v = [x, H - y - h, w, h].map((n) => Math.round(n * dpr * lens.scale)) as [number, number, number, number];
       rt.scissorTest = true;
       rt.scissor.set(...v);
       rt.viewport.set(...v);
       renderer.setRenderTarget(rt);
       renderer.render(scene, cam);
       renderer.setRenderTarget(null);
-      rt.scissorTest = false;
-      rt.scissor.set(0, 0, rt.width, rt.height);
-      rt.viewport.set(0, 0, rt.width, rt.height);
+      lens.aim();
       box = [x / W, (H - y - h) / H, (x + w) / W, (H - y) / H];
       mirror.uniforms.uMirrorK.value = k;
     },
     disturb() {
-      renderer.shadowMap.needsUpdate = true;
+      stale = true;
     },
     render() {
       camera.getWorldDirection(f);
       // Looking straight down there is nothing to see in the lacquer but glare.
       const k = Math.min(1, Math.max(0, (0.93 + f.y) / 0.2));
+      const [pw, ph] = lens.size;
+      resolution.value.set(pw, ph);
       // Shadows are drawn once per frame, by whichever pass comes first.
-      mirror.render(renderer, scene, camera, k);
+      // The reflection is stored with its own projection, so it stays put on the floor when it is a frame old.
+      // Shadows take the frames in between, so no single frame carries both.
+      const even = turn++ % 2 === 0;
+      const reflect = k > 0.01 && (even || lastK <= 0.01);
+      if (stale && (!even || !reflect || turn < 4)) {
+        renderer.shadowMap.needsUpdate = true;
+        stale = false;
+      }
+      if (reflect) mirror.render(renderer, scene, camera, k);
+      else mirror.uniforms.uMirrorK.value = k > 0.01 ? k : 0;
+      lastK = k;
+      lens.aim();
       box = [0, 0, 0, 0];
       renderer.setRenderTarget(lens.rt);
       renderer.render(scene, camera);

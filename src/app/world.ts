@@ -32,6 +32,7 @@ export async function buildWorld(canvas: HTMLCanvasElement, report: (k: number) 
   const plane = new THREE.Group();
   const arena = await part(buildArena);
   stage.unmirrored.push(court.group, plane, ball.shade, car.group.userData.shade as THREE.Object3D);
+  stage.small.push(car.group);
   stage.scene.add(arena.group, court.kerbs, court.group, car.group, ball.shade, ball.mesh, hoop.group, plane);
 
   let roll = 0;
