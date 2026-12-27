@@ -1,0 +1,25 @@
+{
+  "name": "double-apex",
+  "version": "1.0.0",
+  "description": "Draw one line. A Formula 1 car drives it, then a basketball flies it.",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc -p . && vite build",
+    "preview": "vite preview",
+    "test": "node --test tests/*.test.ts"
+  },
+  "license": "MIT",
+  "type": "module",
+  "dependencies": {
+    "three": "^0.188.0"
+  },
+  "devDependencies": {
+    "@fontsource-variable/anybody": "^6.0.0",
+    "@fontsource-variable/archivo": "^6.0.0",
+    "@types/three": "^0.188.0",
+    "opentype.js": "^2.0.2",
+    "typescript": "5.9",
+    "vite": "^8.4.6"
+  },
+  "private": true
+}

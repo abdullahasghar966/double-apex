@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Double Apex: a corner and a jump shot are the same curve</title>
+<meta name="description" content="Draw one line. A Formula 1 car drives it, then a basketball flies it. Win the corner and make the shot.">
+<meta name="theme-color" content="#07070d">
+<meta property="og:title" content="Double Apex">
+<meta property="og:description" content="Draw one line. Win the corner and make the shot.">
+<meta property="og:type" content="website">
+<meta property="og:image" content="/og.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+</head>
+<body>
+<canvas id="stage" aria-hidden="true"></canvas>
+<div id="cover" aria-hidden="true"></div>
+
+<header class="bar">
+  <a class="mark" href="#top" aria-label="Double Apex, back to top"><svg viewBox="0 0 48 28" aria-hidden="true"><path d="M3 25C11 11 17 4 25 4s13 6 20 17"/></svg><span>Double Apex</span></a>
+  <button id="sound" class="plain" type="button" aria-pressed="false">Sound off</button>
+</header>
+
+<main id="top">
+  <section class="beat hero" data-beat="hero">
+    <div class="pin">
+      <h1 class="sr">Double Apex</h1>
+      <div class="copy">
+        <p class="lede">Draw one line. Win the corner and make the shot.</p>
+        <p class="stake" id="stake"></p>
+      </div>
+      <div class="copy second">
+        <h2>The car takes your line. Then the ball does.</h2>
+        <p>Full-size court, one-tenth car, one curve for both.</p>
+      </div>
+      <a class="go" href="#draw">Draw your line</a>
+    </div>
+  </section>
+
+  <section class="beat" data-beat="game" id="draw">
+    <div class="pin">
+      <div id="pad" aria-hidden="true"></div>
+      <div class="copy" id="brief">
+        <h2>Gate to gate, in one stroke.</h2>
+        <p>The car follows all of it. The ball leaves from the first gate and peaks where your line peaks.</p>
+        <p class="stake" id="target"></p>
+        <p id="best" class="best" hidden></p>
+      </div>
+      <div class="copy" id="live" hidden>
+        <p class="clock" id="clock">0.000</p>
+        <p id="live-note"></p>
+      </div>
+      <div class="copy" id="result" hidden>
+        <h2 id="verdict" tabindex="-1"></h2>
+        <dl>
+          <div><dt>Car</dt><dd id="r-car"></dd><dd class="sub" id="r-car-sub"></dd></div>
+          <div><dt>Ball</dt><dd id="r-ball"></dd><dd class="sub" id="r-ball-sub"></dd></div>
+        </dl>
+        <div class="acts">
+          <button class="go" id="again" type="button">Draw again</button>
+          <button class="plain" id="card" type="button">Save as image</button>
+        </div>
+      </div>
+      <div id="pip" class="pip" aria-hidden="true" hidden><span id="pip-name"></span></div>
+      <p id="hint" class="hint" role="status"></p>
+      <div class="tune" id="tune">
+        <button class="plain" id="tune-open" type="button" aria-expanded="false" aria-controls="tune-panel">Set it with sliders</button>
+        <form id="tune-panel" hidden>
+          <fieldset>
+            <legend>Inside kerb to outside edge</legend>
+            <label>First gate<input type="range" min="-74" max="74" value="34"></label>
+            <label>Entry<input type="range" min="-74" max="74" value="6"></label>
+            <label>Turn in<input type="range" min="-74" max="74" value="-36"></label>
+            <label>Apex<input type="range" min="-74" max="74" value="-44"></label>
+            <label>Unwind<input type="range" min="-74" max="74" value="-38"></label>
+            <label>Exit<input type="range" min="-74" max="74" value="-12"></label>
+            <label>Last gate<input type="range" min="-74" max="74" value="34"></label>
+          </fieldset>
+          <button class="go" type="submit">Drive it</button>
+        </form>
+      </div>
+    </div>
+  </section>
+
+  <section class="beat" data-beat="corner">
+    <div class="pin"><div class="copy">
+      <h2>From above, it’s a corner.</h2>
+      <p>Here’s why one line can do both. In wide, touch the inside kerb, run out wide. Ninety-one metres of road at full size, and a racing line any driver would recognise.</p>
+    </div></div>
+  </section>
+
+  <section class="beat" data-beat="shot">
+    <div class="pin"><div class="copy">
+      <h2>From the side, it’s a jump shot.</h2>
+      <p>The line hasn’t moved. It leaves the hand at 51.5°, clears the front of the rim and drops in at 46°.</p>
+    </div></div>
+  </section>
+
+  <section class="beat" data-beat="slow">
+    <div class="pin"><div class="copy">
+      <h2>Both are slowest at the apex.</h2>
+      <p id="slow-text"></p>
+    </div>
+    <svg id="traces" role="img" aria-labelledby="traces-title"><title id="traces-title">Speed of the car and the ball along the same curve. Both dip to their lowest at the apex.</title></svg>
+    </div>
+  </section>
+
+  <section class="words" id="words" aria-labelledby="words-h">
+    <div class="words-head">
+      <h2 id="words-h">Four words both sports own</h2>
+      <div class="switch" role="group" aria-label="Which sport’s meaning to show">
+        <button type="button" data-side="track" aria-pressed="true">On track</button>
+        <button type="button" data-side="court" aria-pressed="false">On court</button>
+      </div>
+    </div>
+    <ul id="word-list"></ul>
+  </section>
+</main>
+
+<footer>
+  <p class="end">Now draw a better one.</p>
+  <a class="go" href="#draw">Draw another line</a>
+  <div class="small">
+    <p>Every model, marking and sound here is generated in code. Nothing is downloaded but the script and two typefaces. The car is simulated with real grip, downforce, power and braking limits. The ball ignores air resistance and gets a shooter’s touch: half of a near miss is forgiven.</p>
+    <p>An independent design and engineering piece. Not affiliated with or endorsed by the NBA or Formula&nbsp;1.</p>
+    <p><a id="source" href="https://github.com/abdullahasghar966/double-apex">Source on GitHub</a></p>
+  </div>
+</footer>
+
+<div id="tag" class="tag" aria-hidden="true" hidden></div>
+<div id="nogl" hidden><p>This piece needs WebGL, which this browser has switched off. Turn on hardware acceleration, or open it in another browser.</p></div>
+<script type="module" src="/src/main.ts"></script>
+</body>
+</html>

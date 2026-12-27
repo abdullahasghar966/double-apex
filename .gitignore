@@ -1,0 +1,5 @@
+dev-phone.html
+node_modules
+dist
+.vercel
+.env*
