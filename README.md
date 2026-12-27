@@ -49,5 +49,7 @@ Three.js, TypeScript and Vite. No UI or animation libraries.
 
 ---
 
+Designed and built by [Abdullah Asghar](https://github.com/abdullahasghar966). Live at [double-apex.vercel.app](https://double-apex.vercel.app).
+
 An independent piece. Not affiliated with or endorsed by the NBA or Formula 1.
 Typefaces: Anybody and Archivo, both under the SIL Open Font License.
