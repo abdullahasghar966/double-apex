@@ -4,7 +4,8 @@ import { buildCourt, paintTitle } from '../world/court.ts';
 import { buildArena } from '../world/arena.ts';
 import { buildCar } from '../world/car.ts';
 import { buildBall, buildHoop } from '../world/hoop.ts';
-import { BALL_R, type P } from '../sim/shot.ts';
+import { BALL_R, RIM, RIM_R, type P } from '../sim/shot.ts';
+import { standing } from './stroke.ts';
 import { heading, sample, type Line } from '../sim/line.ts';
 import { clamp, damp } from './math.ts';
 
@@ -30,6 +31,14 @@ export async function buildWorld(canvas: HTMLCanvasElement, report: (k: number) 
   const hoop = await part(buildHoop);
   /** Everything drawn as a line lives in here and turns with the hinge. */
   const plane = new THREE.Group();
+  /** A ring on the line where the ball left it. */
+  const letGo = new THREE.Mesh(new THREE.RingGeometry(0.075, 0.115, 40), new THREE.MeshBasicMaterial({ color: new THREE.Color(1.5, 1.5, 1.5), side: THREE.DoubleSide, fog: false }));
+  letGo.visible = false;
+  // The rim laid flat on the road: where to finish for a straight shot. It stands up with the line and becomes the real one.
+  const mark = new THREE.Mesh(new THREE.RingGeometry(RIM_R - 0.035, RIM_R + 0.012, 48), new THREE.MeshBasicMaterial({ color: new THREE.Color(1.9, 0.42, 0.08), side: THREE.DoubleSide, fog: false }));
+  mark.position.set(RIM.u, RIM.v, 0.001);
+  mark.visible = false;
+  plane.add(letGo, mark);
   const arena = await part(buildArena);
   stage.unmirrored.push(court.group, plane, ball.shade, car.group.userData.shade as THREE.Object3D);
   stage.small.push(car.group);
@@ -48,6 +57,8 @@ export async function buildWorld(canvas: HTMLCanvasElement, report: (k: number) 
     stage,
     court,
     arena,
+    letGo,
+    mark,
     title,
     car,
     ball,
@@ -56,6 +67,7 @@ export async function buildWorld(canvas: HTMLCanvasElement, report: (k: number) 
 
     hinge(theta: number) {
       plane.rotation.x = theta - Math.PI / 2;
+      standing.value = clamp((theta - 0.5) / 0.7);
       plane.position.set(0, 0.003 * Math.cos(theta), 0);
     },
 

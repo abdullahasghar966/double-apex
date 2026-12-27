@@ -42,7 +42,7 @@ export function buildWords(still: boolean, tick: () => void): void {
     p.style.setProperty('--turn', `${turn[i]}deg`);
     label(i);
   };
-  const buttons = [...document.querySelectorAll<HTMLButtonElement>('.switch button')];
+  const buttons = [...document.querySelectorAll<HTMLButtonElement>('#words .switch button')];
   const sync = () => {
     for (const b of buttons) b.setAttribute('aria-pressed', String(side.every((s) => s === b.dataset.side)));
   };

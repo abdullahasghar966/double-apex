@@ -92,7 +92,7 @@ html.loading{overflow:hidden;background:#07070d}
       <div id="pad" aria-hidden="true"></div>
       <div class="copy" id="brief">
         <h2>Gate to gate, in one stroke.</h2>
-        <p>The car follows all of it. The ball leaves from the first gate and peaks where your line peaks.</p>
+        <p>The car follows all of it. The ball rides it up, lets go, and flies over your peak. Finish on the orange ring to shoot straight: wide drifts left, tight drifts right.</p>
         <p class="stake" id="target"></p>
         <p id="best" class="best" hidden></p>
       </div>
@@ -100,15 +100,26 @@ html.loading{overflow:hidden;background:#07070d}
         <p class="clock" id="clock">0.000</p>
         <p id="live-note"></p>
       </div>
+      <div id="orbit" aria-hidden="true" hidden></div>
       <div class="copy" id="result" hidden>
         <h2 id="verdict" tabindex="-1"></h2>
         <dl>
           <div><dt>Car</dt><dd id="r-car"></dd><dd class="sub" id="r-car-sub"></dd></div>
           <div><dt>Ball</dt><dd id="r-ball"></dd><dd class="sub" id="r-ball-sub"></dd></div>
         </dl>
+        <p class="key"><span class="k you">Your line</span><span class="k ball">Ball after release</span><span class="k aim">Target line</span></p>
         <div class="acts">
           <button class="go" id="again" type="button">Draw again</button>
           <button class="plain" id="card" type="button">Save as image</button>
+        </div>
+      </div>
+      <div class="views" id="views" hidden>
+        <p>Drag to look around</p>
+        <div class="switch" role="group" aria-label="View of the shot">
+          <button type="button" data-view="side" aria-pressed="false">Side</button>
+          <button type="button" data-view="angle" aria-pressed="true">3D</button>
+          <button type="button" data-view="behind" aria-pressed="false">Behind</button>
+          <button type="button" data-view="above" aria-pressed="false">Above</button>
         </div>
       </div>
       <div id="pip" class="pip" aria-hidden="true" hidden><span id="pip-name"></span></div>
@@ -172,7 +183,7 @@ html.loading{overflow:hidden;background:#07070d}
   <a class="go" href="#draw">Draw another line</a>
   <p class="by">Designed and built by <a href="https://github.com/abdullahasghar966" rel="author">Abdullah Asghar</a></p>
   <div class="small">
-    <p>Every model, material and sound here is made in code, down to the seventy-two people in the stands. No stock models, photographs or recordings. The car is simulated with real grip, downforce, power and braking limits. The ball is simulated too: gravity, backspin, and every contact with the ring and the glass, at 1,920 steps a second. Nothing is steered. The one thing left out is air resistance.</p>
+    <p>Every model, material and sound here is made in code, down to the seventy-two people in the stands. No stock models, photographs or recordings. The car is simulated with real grip, downforce, power and braking limits. The ball is simulated too: gravity, backspin, and every contact with the ring and the glass, at 1,920 steps a second. Once it leaves your line, nothing steers it. The one thing left out is air resistance.</p>
     <p>An independent design and engineering piece. Not affiliated with or endorsed by the NBA or Formula&nbsp;1.</p>
     <p><a id="source" href="https://github.com/abdullahasghar966/double-apex">Source on GitHub</a></p>
   </div>

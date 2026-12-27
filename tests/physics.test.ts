@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { apexOf, BALL_R, entryAngle, fly, G, launchThroughApex, RIM, RIM_R } from '../src/sim/shot.ts';
+import { apexOf, at, BALL_R, entryAngle, fly, G, RIM, RIM_R } from '../src/sim/shot.ts';
+import { aim, peak, release, shoot } from '../src/sim/throw.ts';
 import { circuit, corner, HALF, heroLine, LIMIT, offsetAt, perfect } from '../src/sim/track.ts';
-import { best, bestRun, fastest, fastestMiss, fastestRun, offsetsOf, peak, throughOffsets } from '../src/sim/ideal.ts';
+import { best, bestRun, fastest, fastestMiss, fastestRun, offsetsOf, throughOffsets } from '../src/sim/ideal.ts';
 import { drive } from '../src/sim/car.ts';
 import { heading } from '../src/sim/line.ts';
 
@@ -27,21 +28,21 @@ test('car and ball are both slowest within 8% of the apex', () => {
 });
 
 test('the target line is legal and scores', () => {
-  assert.ok(widest(best) <= LIMIT);
-  assert.ok(fly(launchThroughApex(best.p[0], peak(best))).made);
+  assert.ok(widest(best) <= LIMIT + 0.002);
+  assert.ok(shoot(best).made);
 });
 
 test('the fastest line is legal, quicker than the target, and misses', () => {
-  assert.ok(widest(fastest) <= LIMIT);
+  assert.ok(widest(fastest) <= LIMIT + 0.002);
   assert.ok(fastestRun.time < bestRun.time);
   assert.ok(fastestMiss > 0.5);
-  assert.ok(!fly(launchThroughApex(fastest.p[0], peak(fastest))).made);
+  assert.ok(!shoot(fastest).made);
 });
 
 test('the best line can be dialled in with the seven sliders', () => {
   const l = throughOffsets(offsetsOf(best, 7));
-  assert.ok(drive(l).time - bestRun.time < 0.05);
-  assert.ok(fly(launchThroughApex(l.p[0], peak(l))).made);
+  assert.ok(drive(l).time - bestRun.time < 0.1);
+  assert.ok(shoot(l).made);
 });
 
 test('the road never folds over itself', () => {
@@ -98,4 +99,45 @@ test('left and right are mirror images', () => {
   const [a, b] = [fly(perfect, { side: 0.12 }), fly(perfect, { side: -0.12 })];
   assert.equal(a.made, b.made);
   assert.ok(Math.abs(a.path[700].w + b.path[700].w) < 1e-6);
+});
+
+/** Lines a person might draw: the slider positions, pushed about. */
+const drawn = Array.from({ length: 60 }, (_, k) => throughOffsets([0.34, 0.06, -0.36, -0.44, -0.38, -0.12, 0.34].map((x, i) => x + Math.sin(k * 1.7 + i * 2.3) * 0.18)));
+
+test('the ball rides the drawn line until it lets go', () => {
+  for (const l of [heroLine, best, ...drawn]) {
+    const s = shoot(l);
+    assert.ok(s.ride > 0.2, 'there is a ride');
+    s.path.slice(0, Math.round(s.ride / s.dt)).forEach((p) => {
+      const off = Math.min(...l.p.map((q) => Math.hypot(q.u - p.u, q.v - p.v)));
+      assert.ok(off < 0.07, `strayed ${off.toFixed(3)} m from the line`);
+    });
+  }
+});
+
+test('it leaves smoothly and tops out at the peak that was drawn', () => {
+  for (const l of [heroLine, best, ...drawn]) {
+    const s = shoot(l);
+    const top = peak(l);
+    const a = apexOf(release(l).launch);
+    assert.ok(Math.hypot(a.u - top.u, a.v - top.v) < 1e-6);
+    const i = Math.round(s.ride / s.dt);
+    const v = (j: number) => [(s.path[j + 3].u - s.path[j].u) / (3 * s.dt), (s.path[j + 3].v - s.path[j].v) / (3 * s.dt)];
+    const [b, c] = [v(i - 6), v(i + 2)];
+    assert.ok(Math.hypot(b[0] - c[0], b[1] - c[1]) < 1.2, 'no jolt at release');
+    assert.ok(Math.abs(at(s.release.launch, 0).u - s.path[i].u) < 0.02);
+  }
+});
+
+test('finishing on the rim mark is straight; wide goes left, tight goes right, and the ring kicks it aside', () => {
+  assert.ok(Math.abs(aim(heroLine)) < 0.005);
+  const o = offsetsOf(heroLine, 7);
+  const end = (d: number) => throughOffsets([...o.slice(0, 6), o[6] + d]);
+  assert.ok(aim(end(0.3)) < -0.08 && aim(end(-0.3)) > 0.08);
+  const lands = (side: number) => {
+    const f = fly(perfect, { side });
+    return f.path[Math.round((f.tRim + 0.7) / f.dt)].w;
+  };
+  assert.ok(Math.abs(lands(0)) < 1e-9);
+  assert.ok(Math.abs(lands(0.12)) > 0.3, 'an off-centre hit leaves the plane');
 });

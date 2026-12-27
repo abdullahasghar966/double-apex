@@ -2,14 +2,16 @@ import { corner, fromTrack, HALF, LIMIT, offsetAt } from '../sim/track.ts';
 import { resample, sample, smooth, type Line } from '../sim/line.ts';
 import { spline } from '../sim/spline.ts';
 import { drive, SCALE, type Run } from '../sim/car.ts';
-import { apexOf, fly, launchThroughApex, speedAt, type Flight, type Launch, type P } from '../sim/shot.ts';
-import { best, bestRun, offsetsOf, peak, throughOffsets } from '../sim/ideal.ts';
+import { apexOf, type Flight, type P } from '../sim/shot.ts';
+import { shoot, type Shot } from '../sim/throw.ts';
+import { VIEWS, type Look } from './camera.ts';
+import { best, bestRun, offsetsOf, throughOffsets } from '../sim/ideal.ts';
 import { marks, racingLine } from '../world/court.ts';
 import { WHITE, YELLOW } from '../world/palette.ts';
 import { Stroke } from './stroke.ts';
 import type { World } from './world.ts';
 import type { Sound } from './sound.ts';
-import { heavy, inOut, span } from './math.ts';
+import { damp, heavy, inOut, span } from './math.ts';
 import { saveCard } from './card.ts';
 
 export type Result = {
@@ -21,6 +23,7 @@ export type Result = {
   swish: boolean;
   bank: boolean;
   touched: Flight['touched'];
+  wide: number;
   miss: number | null;
   apex: P;
   min: number;
@@ -42,6 +45,9 @@ export class Game {
   line: Line | null = null;
   result: Result | null = null;
   tag: { p: P; text: string } | null = null;
+  /** How the shot is being looked at, and where that is heading. */
+  look: Look = { ...VIEWS.side };
+  private want: Look = { ...VIEWS.side };
   /** Where the broadcast camera should be, if it is on. */
   shot: 'chase' | 'rim' | null = null;
   chase = { from: { u: 0, v: 0 } as P, to: { u: 0, v: 0 } as P };
@@ -52,8 +58,7 @@ export class Game {
   private run: Run | null = null;
   private path: Line | null = null;
   private pathStart = 0;
-  private flight: Flight | null = null;
-  private launch: Launch | null = null;
+  private flight: Shot | null = null;
   private limitAt = -1;
   private runIn = 0.3;
   private drawn = new Stroke(YELLOW, 0.085);
@@ -62,6 +67,7 @@ export class Game {
   private gateA = new Stroke(YELLOW, 0.1, 4, 0, false);
   private gateB = new Stroke(YELLOW, 0.1, 4, 0, false);
   private event = 0;
+  private let = false;
   private hintTimer = 0;
   private say = '';
   private w: World;
@@ -81,6 +87,7 @@ export class Game {
     $('again').addEventListener('click', () => this.reset(true));
     $('card').addEventListener('click', () => this.line && this.result && saveCard(this.line, this.result));
     this.sliders();
+    for (const b of document.querySelectorAll<HTMLButtonElement>('#views button')) b.addEventListener('click', () => this.view(b.dataset.view as keyof typeof VIEWS));
     this.showBest();
   }
 
@@ -93,7 +100,26 @@ export class Game {
   }
 
   gates(on: boolean): void {
-    this.gateA.mesh.visible = this.gateB.mesh.visible = on;
+    this.gateA.mesh.visible = this.gateB.mesh.visible = this.w.mark.visible = on;
+  }
+
+  /* Looking around */
+
+  view(k: keyof typeof VIEWS): void {
+    this.want = { ...VIEWS[k] };
+    this.press(k);
+  }
+  /** Dragging turns the scene under the pointer. */
+  turn(dx: number, dy: number): void {
+    this.want.turn = Math.max(-70, Math.min(150, this.want.turn + dx));
+    this.want.tilt = Math.max(0, Math.min(74, this.want.tilt + dy));
+    this.press(null);
+  }
+  private press(k: string | null): void {
+    for (const b of document.querySelectorAll<HTMLButtonElement>('#views button')) b.setAttribute('aria-pressed', String(b.dataset.view === k));
+  }
+  get canTurn(): boolean {
+    return this.phase === 'done';
   }
 
   /* Drawing */
@@ -155,8 +181,7 @@ export class Game {
     this.ghost.hide();
     this.drawn.set(l.p);
     this.run = drive(l);
-    this.launch = launchThroughApex(l.p[0], peak(l));
-    this.flight = fly(this.launch);
+    this.flight = shoot(l);
     this.limitAt = l.p.findIndex((p) => Math.abs(offsetAt(p).o) > LIMIT);
     const pre: P[] = [];
     for (let s = marks.start - 3; s < marks.start - 0.8; s += 0.4) pre.push(pick(racingLine, s));
@@ -177,14 +202,15 @@ export class Game {
     this.result = {
       time: this.run.time,
       gap,
-      sector: gap <= 0.08 ? 'purple' : gap <= 0.28 ? 'green' : 'yellow',
+      sector: gap <= 0.1 ? 'purple' : gap <= 0.28 ? 'green' : 'yellow',
       void: this.limitAt >= 0,
       made: this.flight.made,
       swish: this.flight.swish,
       bank: this.flight.bank,
       touched: this.flight.touched,
+      wide: this.flight.wide,
       miss: this.flight.miss,
-      apex: apexOf(this.launch),
+      apex: apexOf(this.flight.release.launch),
       min: this.run.min,
     };
     this.runIn = (2 * GRID * SCALE) / this.run.v[0];
@@ -206,11 +232,14 @@ export class Game {
   update(dt: number, time: number): void {
     this.tag = null;
     this.shot = null;
-    if (this.phase === 'idle' || this.phase === 'drawing' || !this.run || !this.line || !this.flight || !this.launch || !this.path) {
+    const ease = this.still ? 1e3 : this.phase === 'done' ? 7 : this.phase === 'back' ? 6 : 2.6;
+    this.look.turn = damp(this.look.turn, this.want.turn, ease, dt);
+    this.look.tilt = damp(this.look.tilt, this.want.tilt, ease, dt);
+    if (this.phase === 'idle' || this.phase === 'drawing' || !this.run || !this.line || !this.flight || !this.path) {
       if (this.phase === 'idle') this.theta = 0;
       return;
     }
-    const { run, line, flight, launch, path } = this;
+    const { run, line, flight, path } = this;
     this.t += dt;
     if (this.phase === 'drive') {
       const t = this.t;
@@ -250,7 +279,8 @@ export class Game {
       if (k >= 1) {
         this.phase = 'shoot';
         this.t = -0.12;
-        this.snd.release();
+        this.w.letGo.position.set(flight.release.at.u, flight.release.at.v, 0.02);
+        this.let = false;
         $('live-note').textContent = '';
       }
       return;
@@ -263,9 +293,20 @@ export class Game {
       const seen = Math.min(i, Math.round(Math.max(flight.tRim + 0.02, flight.settledAt) / flight.dt));
       if (this.phase === 'shoot') {
         const pts: P[] = [];
-        for (let k = 0; k <= seen; k += 4) pts.push(flight.path[k]);
+        // On the line the ball is on the line. Its own mark starts where it lets go.
+        for (let k = Math.round(flight.ride / flight.dt); k <= seen; k += 4) pts.push(flight.path[k]);
         if (pts.length > 1) this.trail.set(pts);
-        if (t < flight.tRim) this.tag = { p: flight.path[i], text: `${(speedAt(launch, t) * 3.6).toFixed(0)} km/h` };
+        this.w.letGo.visible = t >= flight.ride;
+        if (t < flight.tRim && i > 4) {
+          const [a, b] = [flight.path[i - 4], flight.path[i]];
+          this.tag = { p: b, text: `${((Math.hypot(b.u - a.u, b.v - a.v) / (4 * flight.dt)) * 3.6).toFixed(0)} km/h` };
+        }
+      }
+      if (!this.let && t >= flight.ride) {
+        this.let = true;
+        // The side view has made its point. Step round behind the shooter to see left from right.
+        this.view('angle');
+        this.snd.release();
       }
       while (this.event < flight.events.length && flight.events[this.event].t <= t) {
         const e = flight.events[this.event++];
@@ -333,7 +374,7 @@ export class Game {
       ? `Peaked at ${r.apex.v.toFixed(2)} m.`
       : r.miss === null
         ? 'Your line has to peak higher than the rim.'
-        : `${cm(r.miss)} ${r.miss > 0 ? 'long. Peak a little earlier, or a little lower.' : 'short. Peak a little later, or a little higher.'}`;
+        : advice(r.miss, r.wide);
     this.panel('result');
     this.snd.verdict(r.made && !r.void);
     if (r.made && !r.void) {
@@ -346,6 +387,7 @@ export class Game {
 
   reset(hinge: boolean): void {
     this.trail.hide();
+    this.w.letGo.visible = false;
     this.drawn.hide();
     // Leave the last attempt on the road, faintly, to correct against.
     if (this.line && hinge) this.ghost.set(this.line.p);
@@ -354,10 +396,13 @@ export class Game {
     if (hinge && this.theta > 0) {
       this.phase = 'back';
       this.t = 0;
+      this.want = { ...VIEWS.side };
       $('result').hidden = true;
     } else {
       this.phase = 'idle';
       this.theta = 0;
+      this.look = { ...VIEWS.side };
+      this.want = { ...VIEWS.side };
       this.panel('brief');
     }
     if (hinge && document.activeElement === document.body) $('tune-open').focus({ preventScroll: true });
@@ -367,6 +412,7 @@ export class Game {
 
   private panel(k: 'brief' | 'live' | 'result'): void {
     for (const id of ['brief', 'live', 'result']) $(id).hidden = id !== k;
+    $('views').hidden = $('orbit').hidden = k !== 'result';
   }
   hint(s: string): void {
     this.say = s;
@@ -410,6 +456,15 @@ export class Game {
     $('best').hidden = !b;
     if (b) $('best').textContent = `Your best, shot made: ${b.toFixed(3)} s`;
   }
+}
+
+/** How far off, and the one or two things to change. */
+function advice(miss: number, wide: number): string {
+  const far = Math.abs(miss) > 0.07;
+  const off = Math.abs(wide) > 0.06;
+  const where = [far || !off ? `${cm(miss)} ${miss > 0 ? 'long' : 'short'}` : '', off ? `${cm(wide)} ${wide > 0 ? 'right' : 'left'}` : ''].filter(Boolean).join(' and ');
+  const fix = [far || !off ? (miss > 0 ? 'peak a little earlier or lower' : 'peak a little later or higher') : '', off ? 'finish nearer the orange ring' : ''].filter(Boolean).join(', and ');
+  return `${where[0].toUpperCase()}${where.slice(1)}. Next time ${fix}.`;
 }
 
 /** What the ball did, in the words a commentator would use. */

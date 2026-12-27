@@ -2,9 +2,9 @@
 
 **Draw one line. A Formula 1 car drives it. Then a basketball flies it.**
 
-A racing line through a corner and the arc of a jump shot are the same curve. This is a playable proof. You draw a single stroke from gate to gate. The car takes all of it against the clock, the world turns 90°, and the ball leaves from where you started and peaks where your line peaks.
+A racing line through a corner and the arc of a jump shot are the same curve. This is a playable proof. You draw a single stroke from gate to gate. The car takes all of it against the clock, the world turns 90°, and the ball rides your line on the way up, lets go, and flies on its own momentum over the peak you drew.
 
-The two sports want different things. The fastest legal line takes 2.266 s and throws the ball 1.2 m past the rim. The best line found that also scores takes 2.354 s. That is the target.
+The two sports want different things. The fastest legal line takes 2.192 s and throws the ball 75 cm past the rim. The best line found that also scores takes 2.270 s. That is the target.
 
 ## What to look at
 
@@ -22,7 +22,9 @@ A car circles a ring with a ball bouncing in the middle. The line behind the car
 | Part | Approach |
 | --- | --- |
 | Car handling | Quasi-steady-state lap simulation: grip-limited speed from curvature with downforce, then a forward pass for traction and power and a backward pass for braking. [`src/sim/car.ts`](src/sim/car.ts) |
-| Ball flight | Rigid-body flight at 1,920 steps a second with a regulation ring, ball and glass. Contacts are resolved at the true nearest point with energy loss and friction against the ball's spin, so swishes, rattles, banks and rim-outs all come out of the simulation. No assist, no randomness; air resistance is left out. Tuned with [`scripts/tune-shot.ts`](scripts/tune-shot.ts). [`src/sim/shot.ts`](src/sim/shot.ts) |
+| Release | From any point on the climb exactly one throw passes through the top of the drawn line. The ball lets go where that throw points most nearly along the line, so it leaves without a kink. [`src/sim/throw.ts`](src/sim/throw.ts) |
+| Aim | The rim, laid flat, sits on the road at the last gate. Finishing there shoots straight; wide of it sends the ball left, tight of it right, and off-centre hits kick off the ring to that side. [`src/sim/throw.ts`](src/sim/throw.ts) |
+| Ball flight | Rigid-body flight at 1,920 steps a second with a regulation ring, ball and glass. Contacts are resolved at the true nearest point with energy loss and friction against the ball's spin, so swishes, rattles, banks and rim-outs all come out of the simulation. After release there is no steering, no assist and no randomness; air resistance is left out. Tuned with [`scripts/tune-shot.ts`](scripts/tune-shot.ts). [`src/sim/shot.ts`](src/sim/shot.ts) |
 | Target times | Multi-start coordinate search over 11 offsets across the road, under the same track limits as the player. [`scripts/fit-ideal.ts`](scripts/fit-ideal.ts) |
 | Floor | All markings are geometry sharing one shader. Layers are drawn top first behind a stencil, so each pixel is shaded once. [`src/world/paint.ts`](src/world/paint.ts) |
 | Reflections | One mirrored pass at reduced size, softened by mip level. [`src/world/mirror.ts`](src/world/mirror.ts) |

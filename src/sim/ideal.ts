@@ -2,15 +2,16 @@ import { corner, fromTrack, offsetAt } from './track.ts';
 import type { Line } from './line.ts';
 import { spline } from './spline.ts';
 import { drive } from './car.ts';
-import { RIM, at, launchThroughApex, timeAtRim, type P } from './shot.ts';
+import { RIM, at, timeAtRim } from './shot.ts';
+import { peak, release } from './throw.ts';
 
 /**
  * Offsets across the road, gate to gate, found by scripts/fit-ideal.ts under the
  * same track limits the player has.
  */
-const FASTEST = [0.735, 0.442, 0.071, -0.375, -0.623, -0.695, -0.625, -0.408, -0.025, 0.444, 0.735];
+export const FASTEST = [0.747, 0.467, 0.094, -0.369, -0.64, -0.735, -0.692, -0.508, -0.15, 0.351, 0.73];
 /** The quickest one that also drops the ball through the rim. */
-const BEST = [0.634, 0.463, 0.196, -0.208, -0.492, -0.625, -0.628, -0.499, -0.204, 0.227, 0.53];
+export const BEST = [0.747, 0.593, 0.294, -0.186, -0.537, -0.71, -0.739, -0.625, -0.34, 0.109, 0.447];
 
 export const throughOffsets = (o: number[]): Line =>
   spline(o.map((x, i) => fromTrack(corner, (i / (o.length - 1)) * corner.len, x)));
@@ -24,10 +25,9 @@ export const offsetsOf = (l: Line, n: number): number[] => {
   });
 };
 
-export const peak = (l: Line): P => l.p.reduce((a, b) => (b.v > a.v ? b : a));
-
+export { peak };
 const missOf = (l: Line) => {
-  const q = launchThroughApex(l.p[0], peak(l));
+  const q = release(l).launch;
   const t = timeAtRim(q);
   return t === null ? Infinity : at(q, t).u - RIM.u;
 };

@@ -1,7 +1,7 @@
 import './ui/style.css';
 import * as THREE from 'three';
 import { breathe, buildWorld } from './app/world.ts';
-import { apply, cranePose, FILM, GAME, heroPose, mix, mixFrame, planePose, type Pose } from './app/camera.ts';
+import { apply, cranePose, FILM, GAME, heroPose, mix, mixFrame, orbitPose, planePose, type Pose } from './app/camera.ts';
 import { clamp, damp, heavy, inOut, lerp, out, smooth, span } from './app/math.ts';
 import { Game, GRID, indexAt, sAt, WAIT } from './app/game.ts';
 import { Sound } from './app/sound.ts';
@@ -220,6 +220,29 @@ async function run(report: (k: number) => void): Promise<App> {
   pad.addEventListener('pointerup', lift_);
   pad.addEventListener('pointercancel', lift_);
 
+  /* Turning the finished shot */
+  const orbit = $('#orbit');
+  let grip: { id: number; x: number; y: number } | null = null;
+  orbit.addEventListener('pointerdown', (e) => {
+    if (e.button || !game.canTurn) return;
+    grip = { id: e.pointerId, x: e.clientX, y: e.clientY };
+    orbit.setPointerCapture(e.pointerId);
+    orbit.classList.add('held');
+  });
+  orbit.addEventListener('pointermove', (e) => {
+    if (!grip || e.pointerId !== grip.id) return;
+    // Fingers scroll the page up and down, so on touch only sideways turns the view.
+    game.turn((e.clientX - grip.x) * -0.32, e.pointerType === 'mouse' ? (e.clientY - grip.y) * 0.22 : 0);
+    grip.x = e.clientX;
+    grip.y = e.clientY;
+    wake(1);
+  });
+  for (const k of ['pointerup', 'pointercancel'] as const)
+    orbit.addEventListener(k, () => {
+      grip = null;
+      orbit.classList.remove('held');
+    });
+
   /* Buttons */
   const sb = $<HTMLButtonElement>('#sound');
   sb.addEventListener('click', () => {
@@ -359,6 +382,13 @@ async function run(report: (k: number) => void): Promise<App> {
     } else {
       const g = (1 - inOut(A.corner)) * (1 - smooth(span(game.theta, 0, Math.PI / 2)));
       pose = planePose(theta, mixFrame(FILM, GAME, g), aspect);
+      // The film walks round the ball in mid-flight and comes back square for the chart.
+      const swing = game.theta > 0 ? 0 : smooth(span(R.shot, 0.3, 0.56)) * (1 - smooth(span(R.shot, 0.78, 0.97)));
+      const { turn, tilt } = game.theta > 1.5 || game.phase === 'back' ? game.look : { turn: 50 * swing, tilt: 12 * swing };
+      if ((Math.abs(turn) > 0.05 || tilt > 0.05) && !still) {
+        const round = orbitPose({ turn, tilt }, aspect);
+        pose = theta > 1.5 ? round : mix(pose, round, smooth(span(theta, 0.6, 1.5)));
+      }
     }
     if (still) {
       // No travel: cut between setups behind a short dip.
@@ -368,7 +398,7 @@ async function run(report: (k: number) => void): Promise<App> {
       else {
         const th = key === 'side' || key === 'air' ? Math.PI / 2 : 0;
         w.hinge(th);
-        pose = planePose(th, key === 'draw' ? GAME : FILM, aspect);
+        pose = key === 'air' && game.look.turn + game.look.tilt > 0.1 ? orbitPose(game.look, aspect) : planePose(th, key === 'draw' ? GAME : FILM, aspect);
       }
       if (snapped && snapped !== key) cover.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 260 });
       snapped = key;

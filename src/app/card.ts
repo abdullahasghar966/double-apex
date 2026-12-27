@@ -1,8 +1,8 @@
 import type { Line } from '../sim/line.ts';
 import { ballWords, type Result } from './game.ts';
 import { corner, HALF, fromTrack } from '../sim/track.ts';
-import { RIM, RIM_R, at, launchThroughApex } from '../sim/shot.ts';
-import { peak } from '../sim/ideal.ts';
+import { RIM, RIM_R, at } from '../sim/shot.ts';
+import { release } from '../sim/throw.ts';
 import { text, textWidth } from '../world/paint.ts';
 import { INK, MAPLE, RED, TAR, WHITE, YELLOW } from '../world/palette.ts';
 
@@ -58,7 +58,7 @@ export function drawCard(line: Line, r: Result): HTMLCanvasElement {
   x.lineCap = 'round';
   x.lineJoin = 'round';
   // The throw.
-  const l = launchThroughApex(line.p[0], peak(line));
+  const l = release(line).launch;
   x.beginPath();
   for (let t = 0; t < 1.6; t += 0.02) {
     const p = at(l, t);

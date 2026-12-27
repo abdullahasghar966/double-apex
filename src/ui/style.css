@@ -153,6 +153,14 @@ input[type='range']::-moz-range-thumb { width: 22px; height: 22px; border: 0; bo
 
 [data-beat='game'] .pin::before { background: linear-gradient(90deg, rgb(7 7 13 / 0.66), rgb(7 7 13 / 0.34) 20%, rgb(7 7 13 / 0) 31%); }
 
+#orbit { position: absolute; inset: 0; cursor: grab; touch-action: pan-y; }
+#orbit.held { cursor: grabbing; }
+.views { position: absolute; right: var(--edge); bottom: calc(24px + env(safe-area-inset-bottom)); display: flex; align-items: center; gap: 4px; padding-left: 18px; border-radius: 4px; background: #1c1c2a; color: var(--white); font-weight: 600; font-size: 16px; }
+.key { margin-top: 20px; display: flex; flex-wrap: wrap; gap: 6px 20px; font-size: 16px; font-weight: 600; }
+.k::before { content: ''; display: inline-block; width: 24px; height: 5px; margin-right: 8px; vertical-align: middle; border-radius: 3px; background: var(--yellow); }
+.k.ball::before { background: #ff9a2e; }
+.k.aim::before { background: repeating-linear-gradient(90deg, var(--white) 0 9px, transparent 9px 14px); }
+
 /* Words */
 .words { background: var(--night); padding: clamp(80px, 13vh, 170px) var(--edge) clamp(70px, 10vh, 130px); }
 .words-head { display: flex; justify-content: space-between; align-items: end; gap: 28px 40px; flex-wrap: wrap; margin-bottom: clamp(30px, 5vh, 60px); }
@@ -195,6 +203,8 @@ footer :focus-visible { outline-color: var(--white); }
   [data-beat='game'] .pin::before { background: linear-gradient(rgb(7 7 13 / 0.88) 45%, rgb(7 7 13 / 0)); }
   [data-beat='slow'] .pin::after { content: ''; position: absolute; inset: 58% 0 0; background: linear-gradient(rgb(7 7 13 / 0), rgb(7 7 13 / 0.9) 30%); pointer-events: none; }
   #traces { z-index: 1; }
+  .views { left: var(--edge); right: var(--edge); bottom: calc(96px + env(safe-area-inset-bottom)); right: auto; padding-left: 0; }
+  .views p { display: none; }
   .pip { left: var(--edge); right: var(--edge); width: auto; bottom: calc(22px + env(safe-area-inset-bottom)); max-height: 27vh; }
   .hero .second { width: auto; }
   .hero .go { right: auto; left: var(--edge); }

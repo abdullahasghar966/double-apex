@@ -72,6 +72,41 @@ export function planePose(theta: number, f: Frame, aspect: number): Pose {
   return look(pos, at, new THREE.Vector3(0, s, -c), fov);
 }
 
+/** How the finished shot is being looked at. Turn is degrees round from the side, towards the shooter's back. */
+export type Look = { turn: number; tilt: number };
+export const VIEWS: Record<'side' | 'angle' | 'behind' | 'above', Look> = {
+  side: { turn: 0, tilt: 0 },
+  angle: { turn: 52, tilt: 13 },
+  behind: { turn: 86, tilt: 9 },
+  above: { turn: 24, tilt: 68 },
+};
+
+/**
+ * Walks round the shot. At 0, 0 this is exactly the flat side view the curve
+ * arrives in, so the picture opens into depth without a cut.
+ */
+export function orbitPose(l: Look, aspect: number): Pose {
+  const k = Math.min(1, Math.max(Math.abs(l.turn) / 40, l.tilt / 30));
+  const e = k * k * (3 - 2 * k);
+  const wide = aspect > 1;
+  const v0 = FILM.v + lift(aspect) * 1.9;
+  const at = new THREE.Vector3(lerp(wide ? FILM.u : 0.1, wide ? 0.75 : 0.6, e), lerp(v0, wide ? 2.75 : 3.6, e), 0);
+  const d = lerp(14.4, 11.6, e);
+  const yaw = (l.turn * Math.PI) / 180;
+  const pitch = (l.tilt * Math.PI) / 180;
+  const pos = at.clone().add(new THREE.Vector3(-Math.sin(yaw) * Math.cos(pitch) * d, Math.sin(pitch) * d, Math.cos(yaw) * Math.cos(pitch) * d));
+  // The whole arc has to stay in frame while it is seen end on or square on.
+  const seen = 9.4 * Math.abs(Math.cos(yaw)) + 5.2 * Math.abs(Math.sin(yaw));
+  const fov = lerp(lens(FILM.w, FILM.h, 14.4, aspect), lens(wide ? seen * 1.45 : seen * 1.02, wide ? 6.7 : 6, d, aspect), e);
+  // Slide the shot clear of the words on the left.
+  const pose = look(pos, at, Y, fov);
+  if (wide) {
+    const right = new THREE.Vector3(1, 0, 0).applyQuaternion(pose.quat);
+    pose.pos.addScaledVector(right, -1.05 * e);
+  }
+  return pose;
+}
+
 export const mixFrame = (a: Frame, b: Frame, t: number): Frame => ({ u: lerp(a.u, b.u, t), v: lerp(a.v, b.v, t), w: lerp(a.w, b.w, t), h: lerp(a.h, b.h, t) });
 
 export function apply(cam: THREE.PerspectiveCamera, p: Pose): void {
